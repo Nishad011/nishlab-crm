@@ -293,7 +293,7 @@
     var conv = LEADS.filter(function (l) { return l.stage === "converted" && l.convertedMonth === m; });
     var myConv = ADMIN ? conv : conv;
     var revenue = myConv.reduce(function (a, l) { return a + (Number(l.amount) || 0); }, 0);
-    var html = (ADMIN ? "" : shiftCard()) + '<div class="phead"><div><h1>Hi ' + esc(first(ME.name) || "there") + ' 👋</h1><p>' +
+    var html = (ADMIN ? "" : shiftCard() + claimCard()) + '<div class="phead"><div><h1>Hi ' + esc(first(ME.name) || "there") + ' 👋</h1><p>' +
       (ADMIN ? "All leads across the team." : "Your leads and follow-ups for today.") + '</p></div><a class="btn" href="#/add">+ Add lead</a></div>' +
       '<div class="kpis">' +
       '<a class="kpi bad" href="#/leads" data-f="overdue"><b>' + overdue.length + "</b><small>Overdue follow-ups</small></a>" +
@@ -506,7 +506,32 @@
       (td.sess.length ? '<div class="small muted" style="margin-top:8px">' + td.sess.map(sessLine).join("<br>") + "</div>" : "") +
       '<div class="small muted" style="margin-top:8px">This month: <b>' + doneDays(days) + "</b> shift" + (doneDays(days) === 1 ? "" : "s") + " completed · " + hrs(tot) + " logged</div></div>";
   }
+  /* counsellors / interns take leads themselves by typing how many they need */
+  function claimCard() {
+    return '<div class="card" id="claimCard" style="margin-bottom:14px"><h3>Need more leads?</h3><div class="row" style="gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><span>Give me</span><input id="cln" type="number" min="1" max="100" value="10" style="max-width:90px"><span>new leads</span><button class="btn" id="clb" type="button">Get leads</button></div><div class="small muted" style="margin-top:6px">Takes the newest unassigned leads (up to 100 at a time).</div></div>';
+  }
+  function wireClaim() {
+    var b = $("#clb"); if (!b) return;
+    b.onclick = async function () {
+      var n = Math.max(1, Math.min(100, parseInt($("#cln").value, 10) || 0)); b.disabled = true;
+      try {
+        var sn = await db.collection("leads").where("assignedTo", "==", "").get();
+        var pool = sn.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); }).filter(function (l) { return !isIntern(l) && !isPerson(l) && isOpen(l); }).sort(byNewest);
+        if (!pool.length) { toast("No unassigned leads left"); b.disabled = false; return; }
+        var take = pool.slice(0, n), got = 0;
+        for (var i = 0; i < take.length; i += 25) {
+          var chunk = take.slice(i, i + 25), bt = db.batch();
+          chunk.forEach(function (l) { bt.update(db.doc("leads/" + l.id), { assignedTo: ME.uid, updatedAt: FV.serverTimestamp(), updatedBy: ME.uid }); });
+          try { await bt.commit(); got += chunk.length; }
+          catch (e) { for (var j = 0; j < chunk.length; j++) { try { await db.doc("leads/" + chunk[j].id).update({ assignedTo: ME.uid, updatedAt: FV.serverTimestamp(), updatedBy: ME.uid }); got++; } catch (x) {} } }
+        }
+        toast(got + " lead" + (got === 1 ? "" : "s") + " added to your list" + (got < n ? " (no more were free)" : ""));
+      } catch (e) { toast(friendly(e), true); }
+      b.disabled = false;
+    };
+  }
   function wireShift() {
+    wireClaim();
     var b = $("#shBtn"); if (!b) return;
     b.onclick = async function () {
       b.disabled = true;
@@ -645,14 +670,19 @@
     var sel = function (id) { return '<select id="' + id + '">' + team.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + (u.isLead ? " (leader)" : "") + "</option>"; }).join("") + "</select>"; };
     view.innerHTML = '<div class="phead"><div><h1>Assign leads</h1><p>' + un.length + " open leads have no owner. Give them to counsellors and interns.</p></div></div>" +
       (team.length ? '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Quick assign</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span>Give the newest</span><input id="an" type="number" min="1" max="' + Math.max(1, un.length) + '" value="' + Math.min(25, un.length || 1) + '" style="max-width:90px"><span>leads to</span>' + sel("at") + '<button class="btn" id="ago1" type="button"' + (un.length ? "" : " disabled") + '>Assign</button></div>' +
-        '<div class="row" style="margin-top:12px"><button class="btn line" id="aeven" type="button"' + (un.length ? "" : " disabled") + ">Share all " + un.length + " evenly between " + team.length + " people</button></div></div>" +
-        '<div class="card"><h3 style="margin-bottom:8px">Pick leads</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label><input type="checkbox" id="aall"> Select all shown</label><span class="muted">→</span>' + sel("ap") + '<button class="btn" id="apick" type="button">Assign selected</button></div>' +
+        '<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><b>Share between several people</b><div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0">' + team.map(function (u) { return '<label class="chip" style="cursor:pointer"><input type="checkbox" class="apeo" value="' + esc(u.id) + '" checked> ' + esc(u.name) + "</label>"; }).join("") + '</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span>Share the newest</span><input id="ashn" type="number" min="1" max="' + Math.max(1, un.length) + '" value="' + un.length + '" style="max-width:100px"><span>leads equally</span><button class="btn line" id="aeven" type="button"' + (un.length ? "" : " disabled") + ">Share</button></div></div></div>" +
+        '<div class="card"><h3 style="margin-bottom:8px">Pick leads</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label><input type="checkbox" id="aall"> Select all shown</label><span>or first</span><input id="afn" type="number" min="1" value="10" style="max-width:80px"><button class="btn line sm" id="afb" type="button">Select</button><span class="muted">→</span>' + sel("ap") + '<button class="btn" id="apick" type="button">Assign selected</button></div>' +
         (un.length ? '<div class="leads">' + un.slice(0, 200).map(function (l) { return '<label class="lead" style="cursor:pointer"><div><div class="nm"><input type="checkbox" class="ack" value="' + esc(l.id) + '"> ' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + (l.course ? " · " + esc(l.course) : "") + '</div></div><div class="meta"><span class="st st-' + esc(l.stage) + '">' + esc(stageName(l.stage)) + "</span></div></label>"; }).join("") + "</div>" : '<div class="empty">Every open lead has an owner. 👍</div>') + "</div>"
         : '<div class="warn-box">No approved counsellors yet. Approve them on the Team page first.</div>');
     if (!team.length) return;
     var go = async function (ids, pick, label) { if (!ids.length) return toast("Nothing selected", true); try { await assignMany(ids, pick); toast(ids.length + " leads " + label); } catch (e) { toast(friendly(e), true); } };
     $("#ago1").onclick = function () { var n = Math.max(1, parseInt($("#an").value, 10) || 0), to = $("#at").value; go(un.slice(0, n).map(function (l) { return l.id; }), function () { return to; }, "assigned"); };
-    $("#aeven").onclick = function () { if (confirm("Share " + un.length + " leads evenly between " + team.length + " people?")) go(un.map(function (l) { return l.id; }), pickLeastLoaded, "shared out"); };
+    $("#aeven").onclick = function () {
+      var ppl = $$(".apeo:checked", view).map(function (c) { return c.value; }), n = Math.max(1, Math.min(un.length, parseInt($("#ashn").value, 10) || 0));
+      if (!ppl.length) return toast("Tick at least one person", true);
+      var i = 0; if (confirm("Share the newest " + n + " leads equally between " + ppl.length + " people?")) go(un.slice(0, n).map(function (l) { return l.id; }), function () { return ppl[i++ % ppl.length]; }, "shared out");
+    };
+    $("#afb").onclick = function () { var n = parseInt($("#afn").value, 10) || 0; $$(".ack", view).forEach(function (c, i) { c.checked = i < n; }); };
     $("#aall").onchange = function (e) { $$(".ack", view).forEach(function (c) { c.checked = e.target.checked; }); };
     $("#apick").onclick = function () { var to = $("#ap").value; go($$(".ack:checked", view).map(function (c) { return c.value; }), function () { return to; }, "assigned"); };
   }

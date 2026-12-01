@@ -10,10 +10,30 @@
   /* clean URLs: /crm/leads, /crm/team ... (no # and no .html). BASE is "/crm/" on the LMS host and "/" on a dedicated CRM host. */
   var BASE = location.pathname.indexOf("/crm/") === 0 ? "/crm/" : "/";
   var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns"];
-  var ALL = [], INTERNS = [];
+  var ALL = [], INTERNS = [], PEOPLE = [], PMAP = {}, EMAP = {};
   var IF = { q: "", st: "all", role: "" };
   var HIRE = [{ k: "applied", t: "Applied" }, { k: "screening", t: "Screening" }, { k: "selected", t: "Selected" }, { k: "joined", t: "Joined" }, { k: "rejected", t: "Rejected" }];
-  function isIntern(l) { return l.kind === "intern" || l.course === "Intern / Counsellor applicant"; }
+  function isIntern(l) { return l.kind ? l.kind === "intern" : l.course === "Intern / Counsellor applicant"; }
+  /* students and trainers (from the LMS users list) are not leads */
+  function isPerson(l) { return l.kind === "student" || l.kind === "trainer"; }
+  function last10(s) { return String(s || "").replace(/\D/g, "").slice(-10); }
+  function knownPerson(id, email) { return PMAP[last10(id)] || (email && EMAP[String(email).toLowerCase()]) || ""; }
+  /* Admin: match every lead against LMS students/trainers and move matches out of Leads. Runs on each admin load. */
+  async function syncPeople() {
+    try {
+      var us = await db.collection("users").where("role", "in", ["student", "trainer"]).get();
+      PMAP = {}; EMAP = {};
+      us.docs.forEach(function (d) { var u = d.data(); if (u.phone) PMAP[last10(u.phone)] = u.role; if (u.email) EMAP[String(u.email).toLowerCase()] = u.role; });
+      var hits = ALL.filter(function (l) { var k = knownPerson(l.id, l.email); return k && l.kind !== k; });
+      if (!hits.length) return;
+      for (var i = 0; i < hits.length; i += 400) {
+        var b = db.batch();
+        hits.slice(i, i + 400).forEach(function (l) { b.update(db.doc("leads/" + l.id), { kind: knownPerson(l.id, l.email), prevKind: l.kind || "lead", updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedBy: ME.uid }); });
+        await b.commit();
+      }
+      toast(hits.length + " student/trainer" + (hits.length > 1 ? "s" : "") + " moved out of Leads");
+    } catch (e) {}
+  }
   function toPath(r) { var k = String(r).replace(/^#\/?/, ""); return BASE + (ROUTES.indexOf(k) >= 0 ? k : "today"); }
   function curKey() {
     var p = location.pathname; if (p.indexOf(BASE) === 0) p = p.slice(BASE.length);
@@ -189,9 +209,10 @@
     var q = ADMIN ? db.collection("leads") : db.collection("leads").where("assignedTo", "==", ME.uid);
     q.onSnapshot(function (s) {
       ALL = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-      LEADS = ALL.filter(function (l) { return !isIntern(l); });
+      LEADS = ALL.filter(function (l) { return !isIntern(l) && !isPerson(l); });
       INTERNS = ALL.filter(isIntern);
-      if (firstLoad) { firstLoad = false; route(); return; }
+      PEOPLE = ALL.filter(isPerson);
+      if (firstLoad) { firstLoad = false; route(); if (ADMIN) syncPeople(); return; }
       var h = curHash();
       var typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && view.contains(document.activeElement);
       if ((h === "#/" || h === "#/leads" || h === "#/team" || h === "#/interns") && !typing) route(true);
@@ -458,6 +479,8 @@
       try {
         var ex = null, other = false;
         try { var s = await db.doc("leads/" + id).get(); if (s.exists) ex = s; } catch (err) { if (/permission/.test(err.code || "")) other = true; else throw err; }
+        var kp = knownPerson(id);
+        if (kp) { $("#ago").disabled = false; return show("This number already belongs to a " + kp + " in the LMS, so it is not a lead."); }
         if (other) { $("#ago").disabled = false; return show("This number is already in the CRM with another counsellor. Ask the admin if it should move to you."); }
         if (ex) {
           $("#ago").disabled = false;
@@ -679,13 +702,13 @@
     $("#if").onchange = function (e) { var f = e.target.files[0]; if (!f) return; var r = new FileReader(); r.onload = function () { $("#it").value = r.result; preview(); }; r.readAsText(f); };
     $("#iprev").onclick = preview;
     function preview() {
-      var have = {}; LEADS.forEach(function (l) { have[l.id] = 1; });
+      var have = {}; ALL.forEach(function (l) { have[l.id] = 1; });
       var seen = {}, dup = 0, bad = 0;
       rows = [];
       parseLines($("#it").value).forEach(function (r) {
         var id = digits(r.raw);
         if (!id) { bad++; return; }
-        if (have[id] || seen[id]) { dup++; return; }
+        if (have[id] || seen[id] || knownPerson(id)) { dup++; return; }
         seen[id] = 1; r.id = id; rows.push(r);
       });
       var stc = {}; rows.forEach(function (r) { stc[r.stage || "new"] = (stc[r.stage || "new"] || 0) + 1; });

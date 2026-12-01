@@ -9,8 +9,9 @@
   var F = { q: "", stage: "open", source: "", course: "", who: "", sort: "due" };
   /* clean URLs: /crm/leads, /crm/team ... (no # and no .html). BASE is "/crm/" on the LMS host and "/" on a dedicated CRM host. */
   var BASE = location.pathname.indexOf("/crm/") === 0 ? "/crm/" : "/";
-  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns"];
+  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "member"];
   var ALL = [], INTERNS = [], PEOPLE = [], PMAP = {}, EMAP = {};
+  var LEAD = false, MON = false, ALLLEADS = [], MEMBER = "", SESS = [], ASESS = [], PM = "", TICK = null, PAY = { stipend: 0, commission: 0, pct: 0 };
   var IF = { q: "", st: "all", role: "" };
   var HIRE = [{ k: "applied", t: "Applied" }, { k: "screening", t: "Screening" }, { k: "selected", t: "Selected" }, { k: "joined", t: "Joined" }, { k: "rejected", t: "Rejected" }];
   function isIntern(l) { return l.kind ? l.kind === "intern" : l.course === "Intern / Counsellor applicant"; }
@@ -34,16 +35,18 @@
       toast(hits.length + " student/trainer" + (hits.length > 1 ? "s" : "") + " moved out of Leads");
     } catch (e) {}
   }
-  function toPath(r) { var k = String(r).replace(/^#\/?/, ""); return BASE + (ROUTES.indexOf(k) >= 0 ? k : "today"); }
+  function toPath(r) { var k = String(r).replace(/^#\/?/, ""), mm = k.match(/^member\/([\w-]+)$/); if (mm) return BASE + "member/" + mm[1]; return BASE + (ROUTES.indexOf(k) >= 0 ? k : "today"); }
   function curKey() {
     var p = location.pathname; if (p.indexOf(BASE) === 0) p = p.slice(BASE.length);
     p = p.replace(/\/+$/, "").replace(/\.html$/, "");
+    var mm = p.match(/^member\/([\w-]+)$/); if (mm) { MEMBER = mm[1]; return "member"; }
     return ROUTES.indexOf(p) >= 0 ? p : "today";
   }
   function curHash() { var k = curKey(); return k === "today" ? "#/" : "#/" + k; }
   function normalizeUrl() {
     var h = location.hash;
     if (h && h.indexOf("#/") === 0) history.replaceState(null, "", toPath(h));
+    else if (curKey() === "member") return;
     else { var want = toPath("#/" + (curKey() === "today" ? "" : curKey())); if (location.pathname !== want) history.replaceState(null, "", want + location.search); }
   }
   function fixLinks(root) {
@@ -140,7 +143,7 @@
   function activeTeam() { return TEAM.filter(function (u) { return u.role === "counsellor" && u.isApproved && u.crmActive !== false; }); }
   function openCounts() {
     var m = {}; activeTeam().forEach(function (u) { m[u.id] = 0; });
-    LEADS.forEach(function (l) { if (isOpen(l) && m[l.assignedTo] != null) m[l.assignedTo]++; });
+    ALLLEADS.forEach(function (l) { if (isOpen(l) && m[l.assignedTo] != null) m[l.assignedTo]++; });
     return m;
   }
   function pickLeastLoaded(m) {
@@ -172,17 +175,20 @@
       ME = Object.assign({ uid: u.uid, email: u.email }, p || {});
       showWho();
       if (!p) return gate("No profile found", "Your login works but there is no team profile for " + u.email + ". Ask the admin.");
-      ADMIN = p.role === "admin";
+      ADMIN = p.role === "admin"; LEAD = !ADMIN && p.role === "counsellor" && p.isLead === true; MON = ADMIN || LEAD;
       if (!ADMIN && p.role !== "counsellor") return gate("CRM is for the NISHLAB team", 'This account is a ' + esc(p.role) + ' account. Students and trainers use the <a href="https://lms.nishlabcreations.online/app.html">LMS</a>.');
       if (!ADMIN && !p.isApproved) return gate("Waiting for approval", "Your counsellor account is created. The admin will approve it shortly, then refresh this page.");
       if (!ADMIN && p.crmActive === false) return gate("Access paused", "Your CRM access is paused. Talk to the admin.");
       var c = await db.doc("crm/config").get();
       CFG = Object.assign({}, DEFAULT_CFG, c.exists ? c.data() : {});
-      if (ADMIN) {
-        var us = await db.collection("users").where("role", "in", ["counsellor", "admin"]).get();
+      if (MON) {
+        var us = ADMIN ? await db.collection("users").where("role", "in", ["counsellor", "admin"]).get() : await db.collection("users").where("role", "==", "counsellor").get();
         TEAM = us.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-        if (!c.exists) db.doc("crm/config").set(DEFAULT_CFG).catch(function () {});
       }
+      if (ADMIN && !c.exists) db.doc("crm/config").set(DEFAULT_CFG).catch(function () {});
+      PM = month(); PAY = { stipend: 0, commission: Number(CFG.incentive) || 0, pct: 0 };
+      if (ADMIN) { try { var pd = await db.doc("crmAdmin/payout").get(); if (pd.exists) PAY = Object.assign(PAY, pd.data()); } catch (e) {} listenAdminSessions(); }
+      else listenMine();
       normalizeUrl();
       buildNav();
       listen();
@@ -193,37 +199,45 @@
   function showWho() {
     $("#who").hidden = false;
     $("#userName").textContent = ME.name || ME.email;
-    $("#roleChip").textContent = ME.role === "admin" ? "Admin" : "Counsellor";
+    $("#roleChip").textContent = ME.role === "admin" ? "Admin" : ME.isLead ? "Team leader" : "Counsellor";
     $("#avatar").textContent = String(ME.name || ME.email || "?").trim().split(/\s+/).map(function (w) { return w[0]; }).slice(0, 2).join("").toUpperCase();
     $("#signOut").onclick = function () { auth.signOut().then(function () { location.href = BASE; }); };
   }
   function buildNav() {
     var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"]];
-    if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/settings", "⚙️", "Settings"]);
+    if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"], ["#/payouts", "💰", "Payouts"], ["#/settings", "⚙️", "Settings"]);
+    else if (LEAD) items.push(["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"], ["#/assign", "🔀", "Assign"]);
     $("#nav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '">' + i[2] + "</a>"; }).join("");
     $("#bnav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '"><span aria-hidden="true">' + i[1] + "</span>" + i[2] + "</a>"; }).join("");
     fixLinks(document);
   }
   var firstLoad = true;
   function listen() {
-    var q = ADMIN ? db.collection("leads") : db.collection("leads").where("assignedTo", "==", ME.uid);
+    var q = MON ? db.collection("leads") : db.collection("leads").where("assignedTo", "==", ME.uid);
     q.onSnapshot(function (s) {
       ALL = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-      LEADS = ALL.filter(function (l) { return !isIntern(l) && !isPerson(l); });
+      ALLLEADS = ALL.filter(function (l) { return !isIntern(l) && !isPerson(l); });
+      LEADS = ADMIN ? ALLLEADS : ALLLEADS.filter(function (l) { return l.assignedTo === ME.uid; });
       INTERNS = ALL.filter(isIntern);
       PEOPLE = ALL.filter(isPerson);
       if (firstLoad) { firstLoad = false; route(); if (ADMIN) syncPeople(); return; }
       var h = curHash();
       var typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && view.contains(document.activeElement);
-      if ((h === "#/" || h === "#/leads" || h === "#/team" || h === "#/interns") && !typing) route(true);
+      if ((h === "#/" || h === "#/leads" || h === "#/team" || h === "#/interns" || h === "#/performance" || h === "#/payouts" || h === "#/assign") && !typing) route(true);
     }, function (e) { view.innerHTML = '<div class="err-box">' + esc(friendly(e)) + "</div>"; });
   }
   function route(keepScroll) {
     var h = curHash();
     $$(".cnav a, .cbottom a").forEach(function (a) { a.setAttribute("aria-current", a.getAttribute("data-r") === h ? "page" : "false"); });
     var y = window.scrollY;
+    if (TICK) { clearInterval(TICK); TICK = null; }
     try {
-      if (h === "#/leads") pageLeads();
+      if (h === "#/performance" && MON) pagePerformance();
+      else if (h === "#/attendance" && MON) pageAttendance();
+      else if (h === "#/assign" && MON) pageAssign();
+      else if (h === "#/payouts" && ADMIN) pagePayouts();
+      else if (h === "#/member" && MON) pageMember(MEMBER);
+      else if (h === "#/leads") pageLeads();
       else if (h === "#/add") pageAdd();
       else if (h === "#/interns" && ADMIN) pageInterns();
       else if (h === "#/import" && ADMIN) pageImport();
@@ -279,7 +293,7 @@
     var conv = LEADS.filter(function (l) { return l.stage === "converted" && l.convertedMonth === m; });
     var myConv = ADMIN ? conv : conv;
     var revenue = myConv.reduce(function (a, l) { return a + (Number(l.amount) || 0); }, 0);
-    var html = '<div class="phead"><div><h1>Hi ' + esc(first(ME.name) || "there") + ' 👋</h1><p>' +
+    var html = (ADMIN ? "" : shiftCard()) + '<div class="phead"><div><h1>Hi ' + esc(first(ME.name) || "there") + ' 👋</h1><p>' +
       (ADMIN ? "All leads across the team." : "Your leads and follow-ups for today.") + '</p></div><a class="btn" href="#/add">+ Add lead</a></div>' +
       '<div class="kpis">' +
       '<a class="kpi bad" href="#/leads" data-f="overdue"><b>' + overdue.length + "</b><small>Overdue follow-ups</small></a>" +
@@ -290,13 +304,13 @@
     if (ADMIN) {
       var un = open.filter(function (l) { return !l.assignedTo; }).length;
       if (un) html += '<div class="warn-box" style="margin-bottom:14px">' + un + ' open leads are not assigned to anyone. <a href="#/import">Assign them</a> from Import → "Assign unassigned leads".</div>';
-      html += teamTable(true);
+      html += adminTodayCards() + teamTable(true);
     }
     html += '<div class="sec-t"><h3>Overdue</h3></div>' + list(overdue, "Nothing overdue. 👍") +
       '<div class="sec-t"><h3>Today</h3></div>' + list(due, "No follow-ups planned for today.") +
       '<div class="sec-t"><h3>New leads to contact</h3></div>' + list(freshRest.slice(0, 30), fresh.length ? "All new leads are in the lists above." : "No new leads waiting.");
     view.innerHTML = html;
-    wireCards(view);
+    wireCards(view); wireShift();
     $$("[data-f]", view).forEach(function (a) { a.onclick = function () { F.stage = a.dataset.f; }; });
   }
   function byDue(a, b) { return (a.nextFollowUp || "9999") < (b.nextFollowUp || "9999") ? -1 : 1; }
@@ -446,6 +460,201 @@
         log(id, "note", "Intern status → " + v).catch(function () {});
       };
     });
+  }
+
+
+  /* ---------- Shifts: clock in / out (9 hours a day, any time, any number of sessions) ---------- */
+  var SHIFT_MS = 9 * 3600000, STALE_MS = 16 * 3600000;
+  function sessMs(s) { var a = toDate(s.inAt); if (!a) return 0; var b = s.outAt ? toDate(s.outAt) : new Date(); return b ? Math.max(0, b - a) : 0; }
+  function hrs(ms) { var m = Math.floor(ms / 60000); return Math.floor(m / 60) + "h " + pad(m % 60) + "m"; }
+  function clk(t) { var d = toDate(t); return d ? d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "…"; }
+  function dayMap(list) {
+    var m = {};
+    list.forEach(function (s) {
+      var o = m[s.date] = m[s.date] || { ms: 0, sess: [], open: false, auto: 0 };
+      o.ms += sessMs(s); o.sess.push(s); if (!s.outAt) o.open = true; if (s.autoClosed) o.auto++;
+    });
+    Object.keys(m).forEach(function (k) { m[k].sess.sort(function (a, b) { return (toDate(a.inAt) || 0) - (toDate(b.inAt) || 0); }); });
+    return m;
+  }
+  function doneDays(map) { return Object.keys(map).filter(function (k) { return map[k].ms >= SHIFT_MS; }).length; }
+  function sessLine(s) { return "In " + clk(s.inAt) + " → " + (s.outAt ? "Out " + clk(s.outAt) + " · " + hrs(sessMs(s)) : "<b>running</b>") + (s.autoClosed ? ' <span class="chip warn">no logout</span>' : ""); }
+  function listenMine() {
+    db.collection("sessions").where("uid", "==", ME.uid).where("month", "==", month()).onSnapshot(function (sn) {
+      SESS = sn.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      SESS.forEach(function (x) { if (!x.outAt && x.inAt && (Date.now() - toDate(x.inAt)) > STALE_MS) db.doc("sessions/" + x.id).update({ outAt: x.inAt, autoClosed: true }).catch(function () {}); });
+      var c = $("#shiftCard"); if (c && curHash() === "#/") { c.outerHTML = shiftCard(); wireShift(); }
+    }, function () {});
+  }
+  function listenAdminSessions() {
+    db.collection("sessions").where("month", "==", month()).onSnapshot(function (sn) {
+      ASESS = sn.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+      if (curHash() === "#/" && !(document.activeElement && /INPUT|SELECT/.test(document.activeElement.tagName))) route(true);
+    }, function () {});
+  }
+  function shiftCard() {
+    var d = today(), days = dayMap(SESS), td = days[d] || { ms: 0, sess: [], open: false };
+    var running = SESS.filter(function (s) { return !s.outAt; })[0];
+    var pct = Math.min(100, Math.round(td.ms / SHIFT_MS * 100)), tot = Object.keys(days).reduce(function (a, k) { return a + days[k].ms; }, 0);
+    var done = td.ms >= SHIFT_MS;
+    return '<div class="card" id="shiftCard" style="margin-bottom:14px"><div class="row" style="justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">' +
+      '<div><h3>My shift</h3><div class="small muted">Log in any time. A shift is complete at 9 hours in total.</div></div>' +
+      '<button class="btn' + (running ? " danger" : "") + '" id="shBtn" type="button">' + (running ? "Clock out" : "Clock in") + "</button></div>" +
+      '<div style="font-size:30px;font-weight:800;margin:10px 0 6px">' + hrs(td.ms) + ' <small class="muted" style="font-size:14px">of 9h today</small></div>' +
+      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="small" style="margin-top:6px">' + (done ? "✅ Shift complete — you can log out." : running ? "Clocked in since " + clk(running.inAt) + ". " + hrs(Math.max(0, SHIFT_MS - td.ms)) + " to go." : "Not clocked in. " + (td.ms ? hrs(Math.max(0, SHIFT_MS - td.ms)) + " still to complete." : "")) + "</div>" +
+      (td.sess.length ? '<div class="small muted" style="margin-top:8px">' + td.sess.map(sessLine).join("<br>") + "</div>" : "") +
+      '<div class="small muted" style="margin-top:8px">This month: <b>' + doneDays(days) + "</b> shift" + (doneDays(days) === 1 ? "" : "s") + " completed · " + hrs(tot) + " logged</div></div>";
+  }
+  function wireShift() {
+    var b = $("#shBtn"); if (!b) return;
+    b.onclick = async function () {
+      b.disabled = true;
+      try {
+        var o = SESS.filter(function (s) { return !s.outAt; })[0];
+        if (o) { if (!confirm("Clock out now?")) { b.disabled = false; return; } await db.doc("sessions/" + o.id).update({ outAt: FV.serverTimestamp() }); toast("Clocked out"); }
+        else { await db.collection("sessions").add({ uid: ME.uid, name: ME.name || ME.email, date: today(), month: month(), inAt: FV.serverTimestamp(), outAt: null }); toast("Clocked in — shift started"); }
+      } catch (e) { toast(friendly(e), true); }
+      b.disabled = false;
+    };
+    if (!TICK) TICK = setInterval(function () { var c = $("#shiftCard"); if (!c) { clearInterval(TICK); TICK = null; return; } if (!(document.activeElement && document.activeElement.id === "shBtn")) { c.outerHTML = shiftCard(); wireShift(); } }, 30000);
+  }
+
+  /* ---------- Team performance, attendance, payouts (admin + team leaders) ---------- */
+  function members() { return TEAM.filter(function (u) { return u.role === "counsellor" && u.isApproved; }); }
+  async function fetchMonth(m, uid) {
+    var q = db.collection("sessions").where("month", "==", m); if (uid) q = q.where("uid", "==", uid);
+    return (await q.get()).docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
+  }
+  function perf(uid, m) {
+    var t = today(), mine = ALLLEADS.filter(function (l) { return l.assignedTo === uid; });
+    var conv = mine.filter(function (l) { return l.stage === "converted" && l.convertedMonth === m; });
+    var all = mine.filter(function (l) { return l.stage === "converted"; }).length;
+    var by = {}; STAGES.forEach(function (s) { by[s.k] = 0; }); mine.forEach(function (l) { by[l.stage] = (by[l.stage] || 0) + 1; });
+    return { assigned: mine.length, by: by, open: mine.filter(isOpen).length,
+      overdue: mine.filter(function (l) { return isOpen(l) && l.nextFollowUp && l.nextFollowUp < t; }).length,
+      fresh: by.new || 0, demo: by.demo || 0, interested: by.interested || 0,
+      today: mine.filter(function (l) { var d = toDate(l.lastContactAt); return d && ymd(d) === t; }).length,
+      contacts: mine.reduce(function (a, l) { return a + (Number(l.contactCount) || 0); }, 0),
+      conv: conv.length, rev: conv.reduce(function (a, l) { return a + (Number(l.amount) || 0); }, 0),
+      convAll: all, rate: mine.length ? Math.round(all / mine.length * 100) : 0 };
+  }
+  function payRows(m, sess) {
+    var by = {}; sess.forEach(function (s) { (by[s.uid] = by[s.uid] || []).push(s); });
+    return members().map(function (u) {
+      var days = dayMap(by[u.id] || []), shifts = doneDays(days), p = perf(u.id, m);
+      var ms = Object.keys(days).reduce(function (a, k) { return a + days[k].ms; }, 0);
+      var stip = shifts * (Number(PAY.stipend) || 0), comm = p.conv * (Number(PAY.commission) || 0) + Math.round(p.rev * (Number(PAY.pct) || 0) / 100);
+      return { u: u, shifts: shifts, ms: ms, days: Object.keys(days).length, conv: p.conv, rev: p.rev, stip: stip, comm: comm, total: stip + comm };
+    });
+  }
+  function monthPick(m) { return '<input type="month" id="mp" value="' + esc(m) + '" style="max-width:170px">'; }
+  function wireMonth(fn) { var e = $("#mp"); if (e) e.onchange = function () { if (e.value) { PM = e.value; fn(); } }; }
+  function adminTodayCards() {
+    var rows = payRows(month(), ASESS), tot = rows.reduce(function (a, r) { return a + r.total; }, 0);
+    var stip = rows.reduce(function (a, r) { return a + r.stip; }, 0), comm = rows.reduce(function (a, r) { return a + r.comm; }, 0);
+    var on = members().filter(function (u) { return ASESS.some(function (s) { return s.uid === u.id && !s.outAt; }); });
+    var dn = members().filter(function (u) { var d = dayMap(ASESS.filter(function (s) { return s.uid === u.id; }))[today()]; return d && d.ms >= SHIFT_MS; });
+    return '<div class="grid2" style="margin-bottom:14px"><div class="card"><h3>Payouts this month</h3><div style="font-size:28px;font-weight:800;margin:6px 0">' + money(tot) + '</div><div class="small muted">Stipend ' + money(stip) + " + commission " + money(comm) + (PAY.stipend || PAY.commission || PAY.pct ? "" : " · set rates in Payouts") + ' · <a href="#/payouts">Details</a></div></div>' +
+      '<div class="card"><h3>On shift now</h3><div style="margin:6px 0">' + (on.length ? on.map(function (u) { return '<a href="#/member/' + esc(u.id) + '">' + esc(u.name) + "</a>"; }).join(", ") : '<span class="muted">Nobody is clocked in.</span>') + '</div><div class="small muted">' + dn.length + " completed today's 9 hrs · <a href=\"#/attendance\">Attendance</a></div></div></div>";
+  }
+  async function pageAttendance() {
+    var m = PM || month();
+    view.innerHTML = '<div class="phead"><div><h1>Attendance</h1><p>Recorded login and logout time. A shift is complete at 9 hours in a day.</p></div>' + monthPick(m) + '</div><div class="spinner"></div>';
+    wireMonth(pageAttendance);
+    var sess = await fetchMonth(m), by = {}; sess.forEach(function (s) { (by[s.uid] = by[s.uid] || []).push(s); });
+    var t = today();
+    var rows = members().map(function (u) {
+      var days = dayMap(by[u.id] || []), ks = Object.keys(days), ms = ks.reduce(function (a, k) { return a + days[k].ms; }, 0);
+      var td = days[t], auto = ks.reduce(function (a, k) { return a + days[k].auto; }, 0);
+      return "<tr><td><a href=\"#/member/" + esc(u.id) + "\"><b>" + esc(u.name) + "</b></a>" + (u.isLead ? ' <span class="chip">leader</span>' : "") + "</td><td>" + ks.length + "</td><td><b>" + doneDays(days) + "</b></td><td>" + hrs(ms) + "</td><td>" + (ks.length ? hrs(ms / ks.length) : "—") + "</td><td>" + (td ? (td.open ? '<span class="chip ok">on shift</span> ' : "") + hrs(td.ms) : "—") + "</td><td>" + (auto ? '<span class="chip warn">' + auto + " no logout</span>" : "") + "</td></tr>";
+    }).join("");
+    view.innerHTML = '<div class="phead"><div><h1>Attendance</h1><p>Recorded login and logout time. A shift is complete at 9 hours in a day.</p></div>' + monthPick(m) + "</div>" +
+      '<div class="card"><div class="scroll-x"><table class="t"><tr><th>Name</th><th>Days logged in</th><th>Shifts completed</th><th>Total hours</th><th>Avg / day</th><th>Today</th><th>Flags</th></tr>' + (rows || '<tr><td colspan="7" class="muted">No approved team members yet.</td></tr>') + "</table></div>" +
+      '<p class="small muted" style="margin-top:10px">Open a name for day-by-day login and logout times. "No logout" = the person forgot to clock out; that session counts as 0 hours.</p></div>';
+    wireMonth(pageAttendance); fixLinks(view);
+  }
+  async function pagePerformance() {
+    var m = PM || month();
+    view.innerHTML = '<div class="phead"><div><h1>Team performance</h1><p>Every counsellor and intern. Open a name for their own screen.</p></div>' + monthPick(m) + '</div><div class="spinner"></div>';
+    wireMonth(pagePerformance);
+    var sess = await fetchMonth(m), by = {}; sess.forEach(function (s) { (by[s.uid] = by[s.uid] || []).push(s); });
+    var rows = members().map(function (u) { return { u: u, p: perf(u.id, m), d: dayMap(by[u.id] || []) }; }).sort(function (a, b) { return b.p.conv - a.p.conv || b.p.today - a.p.today; });
+    view.innerHTML = '<div class="phead"><div><h1>Team performance</h1><p>Every counsellor and intern. Open a name for their own screen.</p></div><div class="row">' + monthPick(m) + '<a class="btn" href="#/assign">Assign leads</a></div></div>' +
+      '<div class="card"><div class="scroll-x"><table class="t"><tr><th>Name</th><th>Leads</th><th>Open</th><th>Overdue</th><th>Not contacted</th><th>Contacted today</th><th>Demos</th><th>Admissions</th><th>Revenue</th><th>Conv. %</th><th>Shifts done</th><th>Hours</th></tr>' +
+      (rows.map(function (r) { var ms = Object.keys(r.d).reduce(function (a, k) { return a + r.d[k].ms; }, 0); return '<tr><td><a href="#/member/' + esc(r.u.id) + '"><b>' + esc(r.u.name) + "</b></a>" + (r.u.isLead ? ' <span class="chip">leader</span>' : "") + "</td><td>" + r.p.assigned + "</td><td>" + r.p.open + '</td><td class="' + (r.p.overdue ? "due-bad" : "") + '">' + r.p.overdue + "</td><td>" + r.p.fresh + "</td><td>" + r.p.today + "</td><td>" + r.p.demo + "</td><td><b>" + r.p.conv + "</b></td><td>" + money(r.p.rev) + "</td><td>" + r.p.rate + "%</td><td>" + doneDays(r.d) + "</td><td>" + hrs(ms) + "</td></tr>"; }).join("") || '<tr><td colspan="12" class="muted">No approved team members yet.</td></tr>') +
+      "</table></div></div>";
+    wireMonth(pagePerformance); fixLinks(view);
+  }
+  async function pageMember(uid) {
+    var u = TEAM.filter(function (x) { return x.id === uid; })[0];
+    if (!u) { view.innerHTML = '<div class="empty">Team member not found. <a href="#/performance">Back to performance</a></div>'; fixLinks(view); return; }
+    var m = PM || month();
+    view.innerHTML = '<div class="spinner"></div>';
+    var sess = await fetchMonth(m, uid), days = dayMap(sess), p = perf(uid, m), ks = Object.keys(days).sort().reverse();
+    var ms = ks.reduce(function (a, k) { return a + days[k].ms; }, 0), shifts = doneDays(days);
+    var pr = ADMIN ? payRows(m, sess).filter(function (r) { return r.u.id === uid; })[0] : null;
+    var kp = function (n, t, c) { return '<div class="kpi ' + (c || "") + '"><b>' + n + "</b><small>" + t + "</small></div>"; };
+    var mine = ALLLEADS.filter(function (l) { return l.assignedTo === uid && isOpen(l); }).sort(byDue);
+    view.innerHTML = '<div class="phead"><div><h1>' + esc(u.name) + (u.isLead ? ' <span class="chip">leader</span>' : "") + '</h1><p>' + esc(u.email || "") + (u.phone ? " · " + esc(u.phone) : "") + '</p></div><div class="row">' + monthPick(m) + '<a class="btn line" href="#/performance">All team</a></div></div>' +
+      '<div class="kpis">' + kp(p.open, "Open leads") + kp(p.overdue, "Overdue follow-ups", p.overdue ? "bad" : "") + kp(p.fresh, "Not contacted", "warn") + kp(p.today, "Contacted today") + "</div>" +
+      '<div class="kpis">' + kp(p.conv, "Admissions this month" + (p.rev ? " · " + money(p.rev) : ""), "ok") + kp(p.demo, "Demos booked") + kp(p.interested, "Interested") + kp(p.rate + "%", "Converted of all assigned (" + p.convAll + "/" + p.assigned + ")") + "</div>" +
+      '<div class="card" style="margin:14px 0"><h3 style="margin-bottom:8px">Shift · ' + esc(m) + "</h3><p class=\"small muted\" style=\"margin-bottom:8px\"><b>" + shifts + "</b> shift" + (shifts === 1 ? "" : "s") + " completed · " + ks.length + " day" + (ks.length === 1 ? "" : "s") + " logged in · " + hrs(ms) + " total</p>" +
+      (ks.length ? '<div class="scroll-x"><table class="t"><tr><th>Date</th><th>Logins and logouts</th><th>Total</th><th>9 hrs</th></tr>' + ks.map(function (k) { var d = days[k]; return "<tr><td>" + esc(k) + "</td><td class=\"small\">" + d.sess.map(sessLine).join("<br>") + "</td><td>" + hrs(d.ms) + "</td><td>" + (d.ms >= SHIFT_MS ? "✅" : "—") + "</td></tr>"; }).join("") + "</table></div>" : '<p class="muted">No logins recorded this month.</p>') + "</div>" +
+      (pr ? '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Payout · ' + esc(m) + '</h3><p>Stipend: <b>' + money(pr.stip) + "</b> (" + pr.shifts + " shifts × " + money(PAY.stipend) + ")<br>Commission: <b>" + money(pr.comm) + "</b> (" + pr.conv + " admissions × " + money(PAY.commission) + (PAY.pct ? " + " + PAY.pct + "% of " + money(pr.rev) : "") + ')<br><span style="font-size:20px"><b>Total ' + money(pr.total) + "</b></span></p></div>" : "") +
+      '<div class="sec-t"><h3>Open leads (' + mine.length + ')</h3>' + '<a class="btn line sm" href="#/assign">Assign more</a></div>' + list(mine.slice(0, 30), "No open leads assigned.");
+    wireMonth(function () { pageMember(uid); }); wireCards(view); fixLinks(view);
+  }
+  async function pagePayouts() {
+    var m = PM || month();
+    view.innerHTML = '<div class="phead"><div><h1>Payouts</h1><p>Stipend for each completed 9-hour shift, plus commission on admissions.</p></div>' + monthPick(m) + '</div><div class="spinner"></div>';
+    wireMonth(pagePayouts);
+    var sess = await fetchMonth(m), rows = payRows(m, sess).sort(function (a, b) { return b.total - a.total; });
+    var T = rows.reduce(function (a, r) { return { stip: a.stip + r.stip, comm: a.comm + r.comm, total: a.total + r.total, conv: a.conv + r.conv, shifts: a.shifts + r.shifts }; }, { stip: 0, comm: 0, total: 0, conv: 0, shifts: 0 });
+    var zero = !(Number(PAY.stipend) || Number(PAY.commission) || Number(PAY.pct));
+    view.innerHTML = '<div class="phead"><div><h1>Payouts</h1><p>Stipend for each completed 9-hour shift, plus commission on admissions.</p></div><div class="row">' + monthPick(m) + '<button class="btn line" id="pcsv" type="button">Export CSV</button></div></div>' +
+      '<form class="card" id="pform" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Rates</h3><div class="grid2"><div class="field"><label class="lbl" for="rs">Stipend per completed shift (₹)</label><input id="rs" type="number" min="0" value="' + (Number(PAY.stipend) || 0) + '"></div>' +
+      '<div class="field"><label class="lbl" for="rc">Commission per admission (₹)</label><input id="rc" type="number" min="0" value="' + (Number(PAY.commission) || 0) + '"></div></div>' +
+      '<div class="field" style="max-width:300px"><label class="lbl" for="rp">Extra commission (% of fees collected)</label><input id="rp" type="number" min="0" max="100" step="0.5" value="' + (Number(PAY.pct) || 0) + '"></div><button class="btn" type="submit">Save rates</button>' +
+      (zero ? '<div class="warn-box" style="margin-top:10px">No rates set yet, so every payout shows ₹0. Enter your rates and save.</div>' : "") + "</form>" +
+      '<div class="kpis"><div class="kpi ok"><b>' + money(T.total) + "</b><small>Total payout</small></div><div class=\"kpi\"><b>" + money(T.stip) + "</b><small>Stipend · " + T.shifts + " shifts</small></div><div class=\"kpi\"><b>" + money(T.comm) + "</b><small>Commission · " + T.conv + " admissions</small></div></div>" +
+      '<div class="card" style="margin-top:14px"><div class="scroll-x"><table class="t"><tr><th>Name</th><th>Shifts done</th><th>Hours</th><th>Stipend</th><th>Admissions</th><th>Revenue</th><th>Commission</th><th>Total</th></tr>' +
+      (rows.map(function (r) { return '<tr><td><a href="#/member/' + esc(r.u.id) + '"><b>' + esc(r.u.name) + "</b></a></td><td>" + r.shifts + "</td><td>" + hrs(r.ms) + "</td><td>" + money(r.stip) + "</td><td>" + r.conv + "</td><td>" + money(r.rev) + "</td><td>" + money(r.comm) + "</td><td><b>" + money(r.total) + "</b></td></tr>"; }).join("") || '<tr><td colspan="8" class="muted">No approved team members yet.</td></tr>') + "</table></div></div>";
+    wireMonth(pagePayouts); fixLinks(view);
+    $("#pform").onsubmit = async function (e) {
+      e.preventDefault();
+      var v = { stipend: Math.max(0, Number($("#rs").value) || 0), commission: Math.max(0, Number($("#rc").value) || 0), pct: Math.min(100, Math.max(0, Number($("#rp").value) || 0)) };
+      try { await db.doc("crmAdmin/payout").set(v); PAY = Object.assign(PAY, v); toast("Rates saved"); pagePayouts(); } catch (er) { toast(friendly(er), true); }
+    };
+    $("#pcsv").onclick = function () {
+      var csv = "Name,Shifts completed,Hours,Stipend,Admissions,Revenue,Commission,Total\n" + rows.map(function (r) { return [JSON.stringify(r.u.name || ""), r.shifts, (r.ms / 3600000).toFixed(1), r.stip, r.conv, r.rev, r.comm, r.total].join(","); }).join("\n");
+      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "nishlab-payouts-" + m + ".csv"; a.click();
+    };
+  }
+  /* assign leads to team members: admin, and team leaders */
+  async function assignMany(ids, pick) {
+    var counts = openCounts();
+    for (var i = 0; i < ids.length; i += 400) {
+      var b = db.batch();
+      ids.slice(i, i + 400).forEach(function (id) { b.update(db.doc("leads/" + id), { assignedTo: pick(counts), updatedAt: FV.serverTimestamp(), updatedBy: ME.uid }); });
+      await b.commit();
+    }
+  }
+  function pageAssign() {
+    var un = ALLLEADS.filter(function (l) { return isOpen(l) && !l.assignedTo; }).sort(byNewest), team = activeTeam();
+    var sel = function (id) { return '<select id="' + id + '">' + team.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + (u.isLead ? " (leader)" : "") + "</option>"; }).join("") + "</select>"; };
+    view.innerHTML = '<div class="phead"><div><h1>Assign leads</h1><p>' + un.length + " open leads have no owner. Give them to counsellors and interns.</p></div></div>" +
+      (team.length ? '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Quick assign</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span>Give the newest</span><input id="an" type="number" min="1" max="' + Math.max(1, un.length) + '" value="' + Math.min(25, un.length || 1) + '" style="max-width:90px"><span>leads to</span>' + sel("at") + '<button class="btn" id="ago1" type="button"' + (un.length ? "" : " disabled") + '>Assign</button></div>' +
+        '<div class="row" style="margin-top:12px"><button class="btn line" id="aeven" type="button"' + (un.length ? "" : " disabled") + ">Share all " + un.length + " evenly between " + team.length + " people</button></div></div>" +
+        '<div class="card"><h3 style="margin-bottom:8px">Pick leads</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label><input type="checkbox" id="aall"> Select all shown</label><span class="muted">→</span>' + sel("ap") + '<button class="btn" id="apick" type="button">Assign selected</button></div>' +
+        (un.length ? '<div class="leads">' + un.slice(0, 200).map(function (l) { return '<label class="lead" style="cursor:pointer"><div><div class="nm"><input type="checkbox" class="ack" value="' + esc(l.id) + '"> ' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + (l.course ? " · " + esc(l.course) : "") + '</div></div><div class="meta"><span class="st st-' + esc(l.stage) + '">' + esc(stageName(l.stage)) + "</span></div></label>"; }).join("") + "</div>" : '<div class="empty">Every open lead has an owner. 👍</div>') + "</div>"
+        : '<div class="warn-box">No approved counsellors yet. Approve them on the Team page first.</div>');
+    if (!team.length) return;
+    var go = async function (ids, pick, label) { if (!ids.length) return toast("Nothing selected", true); try { await assignMany(ids, pick); toast(ids.length + " leads " + label); } catch (e) { toast(friendly(e), true); } };
+    $("#ago1").onclick = function () { var n = Math.max(1, parseInt($("#an").value, 10) || 0), to = $("#at").value; go(un.slice(0, n).map(function (l) { return l.id; }), function () { return to; }, "assigned"); };
+    $("#aeven").onclick = function () { if (confirm("Share " + un.length + " leads evenly between " + team.length + " people?")) go(un.map(function (l) { return l.id; }), pickLeastLoaded, "shared out"); };
+    $("#aall").onchange = function (e) { $$(".ack", view).forEach(function (c) { c.checked = e.target.checked; }); };
+    $("#apick").onclick = function () { var to = $("#ap").value; go($$(".ack:checked", view).map(function (c) { return c.value; }), function () { return to; }, "assigned"); };
   }
 
   /* ---------- Add lead ---------- */
@@ -764,7 +973,7 @@
 
   /* ---------- Team (admin) ---------- */
   function stats(uid) {
-    var t = today(), m = month(), mine = LEADS.filter(function (l) { return l.assignedTo === uid; });
+    var t = today(), m = month(), mine = ALLLEADS.filter(function (l) { return l.assignedTo === uid; });
     var conv = mine.filter(function (l) { return l.stage === "converted" && l.convertedMonth === m; });
     return {
       open: mine.filter(isOpen).length,
@@ -794,8 +1003,8 @@
       teamTable() +
       '<div class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Counsellors</h3>' + (cs.filter(function (u) { return u.isApproved; }).map(function (u) {
         var paused = u.crmActive === false;
-        return '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(u.name) + "</b> " + (paused ? '<span class="chip warn">paused</span>' : '<span class="chip ok">active</span>') + '<div class="small muted">' + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + "</div></div>" +
-          '<div class="row"><button class="btn line sm" data-pause="' + esc(u.id) + '" type="button">' + (paused ? "Resume" : "Pause") + '</button><button class="btn line sm" data-move="' + esc(u.id) + '" type="button">Move open leads…</button><button class="btn danger sm" data-no="' + esc(u.id) + '" type="button">Remove</button></div></div>';
+        return '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(u.name) + "</b> " + (u.isLead ? '<span class="chip">leader</span> ' : "") + (paused ? '<span class="chip warn">paused</span>' : '<span class="chip ok">active</span>') + '<div class="small muted">' + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + "</div></div>" +
+          '<div class="row"><a class="btn line sm" href="#/member/' + esc(u.id) + '">View</a><button class="btn line sm" data-lead="' + esc(u.id) + '" type="button">' + (u.isLead ? "Remove leader" : "Make team leader") + '</button><button class="btn line sm" data-pause="' + esc(u.id) + '" type="button">' + (paused ? "Resume" : "Pause") + '</button><button class="btn line sm" data-move="' + esc(u.id) + '" type="button">Move open leads…</button><button class="btn danger sm" data-no="' + esc(u.id) + '" type="button">Remove</button></div></div>';
       }).join("") || '<p class="muted">No approved counsellors yet.</p>') + '<p class="small muted" style="margin-top:10px">Pause = no new auto-assigned leads and no CRM access. Remove = access taken away; their leads stay and can be moved.</p></div>';
     $("#reload").onclick = reloadTeam;
     $$("[data-ok]", view).forEach(function (b) { b.onclick = function () { setUser(b.dataset.ok, { isApproved: true, crmActive: true }, "Approved"); }; });
@@ -804,6 +1013,7 @@
       b.onclick = function () { var u = TEAM.filter(function (x) { return x.id === b.dataset.pause; })[0]; setUser(u.id, { crmActive: u.crmActive === false }, u.crmActive === false ? "Resumed" : "Paused"); };
     });
     $$("[data-move]", view).forEach(function (b) { b.onclick = function () { moveLeads(b.dataset.move); }; });
+    $$("[data-lead]", view).forEach(function (b) { b.onclick = function () { var u = TEAM.filter(function (x) { return x.id === b.dataset.lead; })[0]; setUser(u.id, { isLead: !u.isLead }, u.isLead ? "No longer a team leader" : "Now a team leader"); }; });
   }
   async function reloadTeam() {
     var us = await db.collection("users").where("role", "in", ["counsellor", "admin"]).get();

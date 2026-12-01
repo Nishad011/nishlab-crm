@@ -123,3 +123,6 @@ input[type=checkbox]{accent-color:var(--gold)}
 h1,h2{color:#fff}
 .auth-tabs button[aria-selected=true]{color:#141414}
 .auth-art li::before{color:var(--gold)}
+#shiftCard .prog{height:10px;border-radius:99px;background:var(--line);overflow:hidden}
+#shiftCard .prog i{display:block;height:100%;background:linear-gradient(90deg,#3fd6a6,#4f9dff);border-radius:99px;transition:width .4s}
+.cnav{overflow-x:auto}

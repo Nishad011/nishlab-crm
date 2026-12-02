@@ -196,7 +196,7 @@
       CFG = Object.assign({}, DEFAULT_CFG, c.exists ? c.data() : {});
       (CFG.courses || []).forEach(function (x) { if (!x.syl) { var d = DEFAULT_CFG.courses.filter(function (y) { return y.name === x.name; })[0]; if (d && d.syl) x.syl = d.syl; } });
       if (MON) {
-        var us = ADMIN ? await db.collection("users").where("role", "in", ["counsellor", "admin"]).get() : await db.collection("users").where("role", "==", "counsellor").get();
+        var us = ADMIN ? await db.collection("users").where("role", "in", ["counsellor", "admin"]).get() : await db.collection("users").where("role", "==", "counsellor").where("leadVisible", "==", true).get();
         TEAM = us.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
       }
       if (ADMIN && !c.exists) db.doc("crm/config").set(DEFAULT_CFG).catch(function () {});
@@ -231,6 +231,7 @@
     q.onSnapshot(function (s) {
       ALL = s.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
       ALLLEADS = ALL.filter(function (l) { return !isIntern(l) && !isPerson(l); });
+      if (LEAD) { var okIds = {}; TEAM.forEach(function (u) { okIds[u.id] = 1; }); okIds[ME.uid] = 1; ALLLEADS = ALLLEADS.filter(function (l) { return !l.assignedTo || okIds[l.assignedTo]; }); }
       LEADS = ADMIN ? ALLLEADS : ALLLEADS.filter(function (l) { return l.assignedTo === ME.uid; });
       INTERNS = ALL.filter(isIntern);
       PEOPLE = ALL.filter(isPerson);
@@ -595,7 +596,7 @@
       try {
         var o = SESS.filter(function (s) { return !s.outAt; })[0];
         if (o) { if (!confirm("Clock out now?")) { b.disabled = false; return; } await db.doc("sessions/" + o.id).update({ outAt: FV.serverTimestamp() }); toast("Clocked out"); }
-        else { await db.collection("sessions").add({ uid: ME.uid, name: ME.name || ME.email, date: today(), month: month(), inAt: FV.serverTimestamp(), outAt: null }); toast("Clocked in — shift started"); }
+        else { await db.collection("sessions").add({ uid: ME.uid, name: ME.name || ME.email, date: today(), month: month(), vis: ME.leadVisible === true, inAt: FV.serverTimestamp(), outAt: null }); toast("Clocked in — shift started"); }
       } catch (e) { toast(friendly(e), true); }
       b.disabled = false;
     };
@@ -603,9 +604,12 @@
   }
 
   /* ---------- Team performance, attendance, payouts (admin + team leaders) ---------- */
+  var JOBS = ["Academic Counsellor", "Digital Marketing", "Student Coordinator"];
+  /* team leaders only see Academic Counsellors (not other leaders, digital marketing or coordinators) */
+  function visFor(u, job, lead) { return (job == null ? u.jobRole : job) === "Academic Counsellor" && !(lead == null ? u.isLead : lead); }
   function members() { return TEAM.filter(function (u) { return u.role === "counsellor" && u.isApproved; }); }
   async function fetchMonth(m, uid) {
-    var q = db.collection("sessions").where("month", "==", m); if (uid) q = q.where("uid", "==", uid);
+    var q = db.collection("sessions").where("month", "==", m); if (!ADMIN) q = q.where("vis", "==", true); if (uid) q = q.where("uid", "==", uid);
     return (await q.get()).docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
   }
   function perf(uid, m) {
@@ -687,7 +691,7 @@
       '<div class="sec-t"><h3>Open leads (' + mine.length + ')</h3>' + '<a class="btn line sm" href="#/assign">Assign more</a></div>' + list(mine.slice(0, 30), "No open leads assigned.");
     wireMonth(function () { pageMember(uid); }); wireCards(view); fixLinks(view);
     if ($("#mlead")) $("#mlead").onclick = async function () {
-      try { await db.doc("users/" + uid).update({ isLead: !u.isLead }); u.isLead = !u.isLead; toast(u.isLead ? u.name + " is now a team leader" : u.name + " is no longer a team leader"); pageMember(uid); } catch (e) { toast(friendly(e), true); }
+      try { await db.doc("users/" + uid).update({ isLead: !u.isLead, leadVisible: visFor(u, null, !u.isLead) }); u.isLead = !u.isLead; toast(u.isLead ? u.name + " is now a team leader" : u.name + " is no longer a team leader"); pageMember(uid); } catch (e) { toast(friendly(e), true); }
     };
   }
   async function pagePayouts() {
@@ -1295,7 +1299,7 @@
       '<div class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Counsellors</h3>' + (cs.filter(function (u) { return u.isApproved; }).map(function (u) {
         var paused = u.crmActive === false;
         return '<div class="row" style="justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)"><div><b>' + esc(u.name) + "</b> " + (u.isLead ? '<span class="chip">leader</span> ' : "") + (paused ? '<span class="chip warn">paused</span>' : '<span class="chip ok">active</span>') + '<div class="small muted">' + esc(u.email) + (u.phone ? " · " + esc(u.phone) : "") + "</div></div>" +
-          '<div class="row"><a class="btn line sm" href="#/member/' + esc(u.id) + '">View</a><button class="btn line sm" data-lead="' + esc(u.id) + '" type="button">' + (u.isLead ? "Remove leader" : "Make team leader") + '</button><button class="btn line sm" data-pause="' + esc(u.id) + '" type="button">' + (paused ? "Resume" : "Pause") + '</button><button class="btn line sm" data-move="' + esc(u.id) + '" type="button">Move open leads…</button><button class="btn danger sm" data-no="' + esc(u.id) + '" type="button">Remove</button></div></div>';
+          '<div class="row"><select class="jr" data-jr="' + esc(u.id) + '" aria-label="Job role" style="width:auto;margin:0"><option value="">Job role…</option>' + JOBS.map(function (j) { return "<option" + (u.jobRole === j ? " selected" : "") + ">" + j + "</option>"; }).join("") + '</select><a class="btn line sm" href="#/member/' + esc(u.id) + '">View</a><button class="btn line sm" data-lead="' + esc(u.id) + '" type="button">' + (u.isLead ? "Remove leader" : "Make team leader") + '</button><button class="btn line sm" data-pause="' + esc(u.id) + '" type="button">' + (paused ? "Resume" : "Pause") + '</button><button class="btn line sm" data-move="' + esc(u.id) + '" type="button">Move open leads…</button><button class="btn danger sm" data-no="' + esc(u.id) + '" type="button">Remove</button></div></div>';
       }).join("") || '<p class="muted">No approved counsellors yet.</p>') + '<p class="small muted" style="margin-top:10px">Pause = no new auto-assigned leads and no CRM access. Remove = access taken away; their leads stay and can be moved.</p></div>';
     $("#reload").onclick = reloadTeam;
     $$("[data-ok]", view).forEach(function (b) { b.onclick = function () { setUser(b.dataset.ok, { isApproved: true, crmActive: true }, "Approved"); }; });
@@ -1304,7 +1308,8 @@
       b.onclick = function () { var u = TEAM.filter(function (x) { return x.id === b.dataset.pause; })[0]; setUser(u.id, { crmActive: u.crmActive === false }, u.crmActive === false ? "Resumed" : "Paused"); };
     });
     $$("[data-move]", view).forEach(function (b) { b.onclick = function () { moveLeads(b.dataset.move); }; });
-    $$("[data-lead]", view).forEach(function (b) { b.onclick = function () { var u = TEAM.filter(function (x) { return x.id === b.dataset.lead; })[0]; setUser(u.id, { isLead: !u.isLead }, u.isLead ? "No longer a team leader" : "Now a team leader"); }; });
+    $$("[data-jr]", view).forEach(function (sel) { sel.onchange = function () { var u = TEAM.filter(function (x) { return x.id === sel.dataset.jr; })[0]; setUser(u.id, { jobRole: sel.value, leadVisible: visFor(u, sel.value, null) }, "Job role saved"); }; });
+    $$("[data-lead]", view).forEach(function (b) { b.onclick = function () { var u = TEAM.filter(function (x) { return x.id === b.dataset.lead; })[0]; setUser(u.id, { isLead: !u.isLead, leadVisible: visFor(u, null, !u.isLead) }, u.isLead ? "No longer a team leader" : "Now a team leader"); }; });
   }
   async function reloadTeam() {
     var us = await db.collection("users").where("role", "in", ["counsellor", "admin"]).get();

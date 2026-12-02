@@ -71,9 +71,9 @@
     enrollLink: "https://payments.nishlabcreations.online",
     incentive: 0,
     courses: [
-      { name: "AutoCAD Complete", fee: 5999 }, { name: "SolidWorks Complete", fee: 7999 },
-      { name: "Advanced SolidWorks – SPM Design Engineering", fee: 15000 }, { name: "ANSYS Complete", fee: 11999 },
-      { name: "CATIA V5", fee: 7999 }, { name: "Creo Parametric", fee: 9999 }, { name: "Fusion 360", fee: 5999 },
+      { name: "AutoCAD Complete", fee: 5999, syl: "https://drive.google.com/file/d/1HU46gsEoBagHzHntvGwjmJasJbWcudo8/view?usp=sharing" }, { name: "SolidWorks Complete", fee: 7999, syl: "https://drive.google.com/file/d/1uFQBOYIgMBx5kQAQkJNtor7cQ6oUddMt/view?usp=sharing" },
+      { name: "Advanced SolidWorks – SPM Design Engineering", fee: 15000, syl: "https://drive.google.com/file/d/1UmmQQiuUoVZDHx9VuQEC6KZeqj_Ym5LH/view?usp=sharing" }, { name: "ANSYS Complete", fee: 11999, syl: "https://drive.google.com/file/d/1x1W4J-pq3jaGF3mhKsJwqvT3ct70yQdv/view?usp=sharing" },
+      { name: "CATIA V5", fee: 7999, syl: "https://drive.google.com/file/d/1YofvzZepHbEbgvFY7-jlsLGO1sjYCmlG/view?usp=sharing" }, { name: "Creo Parametric", fee: 9999 }, { name: "Fusion 360", fee: 5999 },
       { name: "KeyShot", fee: 3999 }, { name: "Python for Engineers", fee: 3999 }, { name: "Advanced Excel / VBA", fee: 3999 }
     ],
     templates: [
@@ -120,6 +120,17 @@
   function stageName(k) { var s = STAGES.filter(function (x) { return x.k === k; })[0]; return s ? s.t : k; }
   function isOpen(l) { return l.stage !== "converted" && l.stage !== "lost"; }
   function first(n) { return String(n || "").trim().split(/\s+/)[0] || ""; }
+  function sylOf(course) { var c = (CFG.courses || []).filter(function (x) { return x.name === course; })[0]; return c && c.syl ? c.syl : ""; }
+  function sylMsg(l, course) {
+    return "Hi " + (first(l.name) || "") + ", " + course + " ka detailed syllabus yahan hai:\n" + sylOf(course) + "\n\nKoi bhi doubt ho toh pooch sakte ho. – " + first(ME.name) + ", NISHLAB CREATIONS";
+  }
+  function sendSyllabus(id, course) {
+    var l = ALL.filter(function (x) { return x.id === id; })[0]; if (!l || !course || !sylOf(course)) return false;
+    window.open(waLink(l, sylMsg(l, course)), "_blank", "noopener");
+    patch(id, { lastContactAt: FV.serverTimestamp(), contactCount: FV.increment(1) }).catch(function () {});
+    log(id, "whatsapp", "Sent syllabus: " + course).catch(function () {});
+    return true;
+  }
   function feeOf(course) { var c = (CFG.courses || []).filter(function (x) { return x.name === course; })[0]; return c ? money(c.fee) : ""; }
   function toast(t, bad) {
     var el = document.createElement("div"); el.className = "toast" + (bad ? " err" : ""); el.textContent = t;
@@ -137,6 +148,7 @@
       .replace(/\{course\}/g, l.course || "CAD/CAE")
       .replace(/\{fee\}/g, feeOf(l.course) || "")
       .replace(/\{link\}/g, CFG.enrollLink || "")
+      .replace(/\{syllabus\}/g, sylOf(l.course))
       .replace(/\{me\}/g, first(ME.name));
   }
   function waLink(l, text) { return "https://wa.me/" + l.id + (text ? "?text=" + encodeURIComponent(text) : ""); }
@@ -182,6 +194,7 @@
       if (!ADMIN && p.crmActive === false) return gate("Access paused", "Your CRM access is paused. Talk to the admin.");
       var c = await db.doc("crm/config").get();
       CFG = Object.assign({}, DEFAULT_CFG, c.exists ? c.data() : {});
+      (CFG.courses || []).forEach(function (x) { if (!x.syl) { var d = DEFAULT_CFG.courses.filter(function (y) { return y.name === x.name; })[0]; if (d && d.syl) x.syl = d.syl; } });
       if (MON) {
         var us = ADMIN ? await db.collection("users").where("role", "in", ["counsellor", "admin"]).get() : await db.collection("users").where("role", "==", "counsellor").get();
         TEAM = us.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
@@ -251,6 +264,12 @@
     if (keepScroll === true) window.scrollTo(0, y); else window.scrollTo(0, 0);
   }
 
+  function sylBlock(l) {
+    var cs = (CFG.courses || []).filter(function (c) { return c.syl; });
+    if (!cs.length) return "";
+    var sel = cs.some(function (c) { return c.name === l.course; }) ? l.course : cs[0].name;
+    return '<div class="card" style="margin-bottom:16px;padding:12px"><label class="lbl" for="syc">📄 Share syllabus</label><div class="row" style="gap:8px;flex-wrap:wrap"><select id="syc" style="flex:1 1 180px;width:auto">' + cs.map(function (c) { return "<option" + (c.name === sel ? " selected" : "") + ">" + esc(c.name) + "</option>"; }).join("") + '</select><button class="btn sm" id="sysend" type="button">Send on WhatsApp</button><button class="btn line sm" id="sycopy" type="button">Copy link</button></div></div>';
+  }
   /* ---------- lead card ---------- */
   function card(l) {
     var meta = ['<span class="st st-' + esc(l.stage) + '">' + esc(stageName(l.stage)) + "</span>"];
@@ -261,7 +280,7 @@
     return '<div class="lead" role="button" tabindex="0" data-id="' + esc(l.id) + '">' +
       '<div><div class="nm">' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + "</div></div>" +
       '<div class="acts"><a class="icon-btn call" data-call="' + esc(l.id) + '" href="tel:+' + esc(l.id) + '" aria-label="Call">📞</a>' +
-      '<a class="icon-btn wa" data-wa="' + esc(l.id) + '" href="' + esc(waLink(l)) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div>' +
+      '<a class="icon-btn" data-syl="' + esc(l.id) + '" href="#" aria-label="Send syllabus" title="Send syllabus">📄</a><a class="icon-btn wa" data-wa="' + esc(l.id) + '" href="' + esc(waLink(l)) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div>' +
       '<div class="meta">' + meta.join(" ") + "</div></div>";
   }
   function list(arr, emptyText) {
@@ -273,6 +292,7 @@
       el.onclick = function () { openLead(el.dataset.id); };
       el.onkeydown = function (e) { if (e.key === "Enter") openLead(el.dataset.id); };
     });
+    $$("[data-syl]", root).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); e.stopPropagation(); var l = ALL.filter(function (x) { return x.id === a.dataset.syl; })[0]; if (!l || !sendSyllabus(l.id, l.course)) openLead(a.dataset.syl); }; });
     $$("[data-call]", root).forEach(function (a) { a.onclick = function (e) { e.stopPropagation(); quickContact(a.dataset.call, "call"); }; });
     $$("[data-wa]", root).forEach(function (a) { a.onclick = function (e) { e.stopPropagation(); quickContact(a.dataset.wa, "whatsapp"); }; });
   }
@@ -632,7 +652,7 @@
     var pr = ADMIN ? payRows(m, sess).filter(function (r) { return r.u.id === uid; })[0] : null;
     var kp = function (n, t, c) { return '<div class="kpi ' + (c || "") + '"><b>' + n + "</b><small>" + t + "</small></div>"; };
     var mine = ALLLEADS.filter(function (l) { return l.assignedTo === uid && isOpen(l); }).sort(byDue);
-    view.innerHTML = '<div class="phead"><div><h1>' + esc(u.name) + (u.isLead ? ' <span class="chip">leader</span>' : "") + '</h1><p>' + esc(u.email || "") + (u.phone ? " · " + esc(u.phone) : "") + '</p></div><div class="row">' + monthPick(m) + '<a class="btn line" href="#/performance">All team</a></div></div>' +
+    view.innerHTML = '<div class="phead"><div><h1>' + esc(u.name) + (u.isLead ? ' <span class="chip">leader</span>' : "") + '</h1><p>' + esc(u.email || "") + (u.phone ? " · " + esc(u.phone) : "") + '</p></div><div class="row">' + monthPick(m) + (ADMIN ? '<button class="btn' + (u.isLead ? " danger" : "") + '" id="mlead" type="button">' + (u.isLead ? "Remove team leader" : "Make team leader") + "</button>" : "") + '<a class="btn line" href="#/performance">All team</a></div></div>' +
       '<div class="kpis">' + kp(p.open, "Open leads") + kp(p.overdue, "Overdue follow-ups", p.overdue ? "bad" : "") + kp(p.fresh, "Not contacted", "warn") + kp(p.today, "Contacted today") + "</div>" +
       '<div class="kpis">' + kp(p.conv, "Admissions this month" + (p.rev ? " · " + money(p.rev) : ""), "ok") + kp(p.demo, "Demos booked") + kp(p.interested, "Interested") + kp(p.rate + "%", "Converted of all assigned (" + p.convAll + "/" + p.assigned + ")") + "</div>" +
       '<div class="card" style="margin:14px 0"><h3 style="margin-bottom:8px">Shift · ' + esc(m) + "</h3><p class=\"small muted\" style=\"margin-bottom:8px\"><b>" + shifts + "</b> shift" + (shifts === 1 ? "" : "s") + " completed · " + ks.length + " day" + (ks.length === 1 ? "" : "s") + " logged in · " + hrs(ms) + " total</p>" +
@@ -640,6 +660,9 @@
       (pr ? '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Payout · ' + esc(m) + '</h3><p>Stipend: <b>' + money(pr.stip) + "</b> (" + pr.shifts + " shifts × " + money(PAY.stipend) + ")<br>Commission: <b>" + money(pr.comm) + "</b> (" + pr.conv + " admissions × " + money(PAY.commission) + (PAY.pct ? " + " + PAY.pct + "% of " + money(pr.rev) : "") + ')<br><span style="font-size:20px"><b>Total ' + money(pr.total) + "</b></span></p></div>" : "") +
       '<div class="sec-t"><h3>Open leads (' + mine.length + ')</h3>' + '<a class="btn line sm" href="#/assign">Assign more</a></div>' + list(mine.slice(0, 30), "No open leads assigned.");
     wireMonth(function () { pageMember(uid); }); wireCards(view); fixLinks(view);
+    if ($("#mlead")) $("#mlead").onclick = async function () {
+      try { await db.doc("users/" + uid).update({ isLead: !u.isLead }); u.isLead = !u.isLead; toast(u.isLead ? u.name + " is now a team leader" : u.name + " is no longer a team leader"); pageMember(uid); } catch (e) { toast(friendly(e), true); }
+    };
   }
   async function pagePayouts() {
     var m = PM || month();
@@ -977,6 +1000,7 @@
         '<button class="btn line sm" type="button" data-d="1">Tomorrow</button><button class="btn line sm" type="button" data-d="3">+3 days</button><button class="btn line sm" type="button" data-d="7">+1 week</button></div>' : "") +
       '<label class="lbl" for="nt">Add note</label><textarea id="nt" placeholder="What happened on the call? Their questions, budget, timing…"></textarea>' +
       '<p style="margin:8px 0 18px"><button class="btn sm" id="ntSave" type="button">Save note</button></p>' +
+      sylBlock(l) +
       '<details style="margin-bottom:16px"><summary class="lbl" style="cursor:pointer">WhatsApp messages (tap to send)</summary><div class="tpl" style="margin-top:8px">' +
       (CFG.templates || []).map(function (t, i) { return '<a href="' + esc(waLink(l, fill(t.b, l))) + '" target="_blank" rel="noopener" data-tpl="' + i + '"><b>' + esc(t.t) + "</b>" + esc(fill(t.b, l)).replace(/\n/g, "<br>") + "</a>"; }).join("") + "</div></details>" +
       '<dl class="kv"><dt>Course</dt><dd>' + esc(l.course || "—") + (feeOf(l.course) ? " · " + esc(feeOf(l.course)) : "") + "</dd><dt>Source</dt><dd>" + esc(l.source || "—") + "</dd><dt>City</dt><dd>" + esc(l.city || "—") + "</dd><dt>Email</dt><dd>" + esc(l.email || "—") + "</dd>" +
@@ -988,6 +1012,10 @@
     $("#shx").onclick = closeSheet;
     $("#bcall").onclick = function () { quickContact(id, "call"); };
     $("#bwa").onclick = function () { quickContact(id, "whatsapp"); };
+    if ($("#sysend")) {
+      $("#sysend").onclick = function () { if (sendSyllabus(id, $("#syc").value)) setTimeout(function () { loadHistory(); }, 800); };
+      $("#sycopy").onclick = function () { var u = sylOf($("#syc").value); (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { toast("Syllabus link copied"); }, function () { prompt("Copy this link", u); }); };
+    }
     $$("[data-tpl]", sh).forEach(function (a) {
       a.onclick = function () {
         patch(id, { lastContactAt: FV.serverTimestamp(), contactCount: FV.increment(1) }).catch(function () {});
@@ -1288,14 +1316,14 @@
     view.innerHTML = '<div class="phead"><div><h1>Settings</h1><p>Courses, fees, enroll link, incentive and WhatsApp messages for the whole team.</p></div></div>' +
       '<div class="card"><div class="grid2"><div class="field"><label class="lbl" for="sl">Enroll / payment link</label><input id="sl" value="' + esc(CFG.enrollLink) + '"></div>' +
       '<div class="field"><label class="lbl" for="si">Incentive per admission (₹, 0 = hide)</label><input id="si" type="number" inputmode="numeric" value="' + esc(CFG.incentive || 0) + '"></div></div>' +
-      '<div class="field"><label class="lbl" for="sc">Courses — one per line: Course name | fee</label><textarea id="sc" style="min-height:200px">' + esc((CFG.courses || []).map(function (c) { return c.name + " | " + c.fee; }).join("\n")) + "</textarea></div>" +
-      '<div class="field"><label class="lbl" for="stp">WhatsApp messages — start each with "## Title". You can use {name} {course} {fee} {link} {me}</label><textarea id="stp" style="min-height:320px">' +
+      '<div class="field"><label class="lbl" for="sc">Courses — one per line: Course name | fee | syllabus link (optional)</label><textarea id="sc" style="min-height:200px">' + esc((CFG.courses || []).map(function (c) { return c.name + " | " + c.fee + (c.syl ? " | " + c.syl : ""); }).join("\n")) + "</textarea></div>" +
+      '<div class="field"><label class="lbl" for="stp">WhatsApp messages — start each with "## Title". You can use {name} {course} {fee} {link} {syllabus} {me}</label><textarea id="stp" style="min-height:320px">' +
       esc((CFG.templates || []).map(function (t) { return "## " + t.t + "\n" + t.b; }).join("\n\n")) + "</textarea></div>" +
       '<button class="btn" id="ssave" type="button">Save settings</button></div>';
     $("#ssave").onclick = async function () {
       var courses = $("#sc").value.split(/\n/).map(function (line) {
         var p = line.split("|"); var name = (p[0] || "").trim(); var fee = Number(String(p[1] || "").replace(/[^\d.]/g, ""));
-        return name ? { name: name, fee: fee || 0 } : null;
+        var syl = (p.slice(2).join("|") || "").trim(); return name ? (syl ? { name: name, fee: fee || 0, syl: syl } : { name: name, fee: fee || 0 }) : null;
       }).filter(Boolean);
       var templates = [], cur = null;
       $("#stp").value.split(/\n/).forEach(function (line) {

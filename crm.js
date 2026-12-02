@@ -13,7 +13,7 @@
   var ALL = [], INTERNS = [], PEOPLE = [], PMAP = {}, EMAP = {};
   var LEAD = false, MON = false, ALLLEADS = [], MEMBER = "", SESS = [], ASESS = [], PM = "", TICK = null, PAY = { stipend: 0, commission: 0, pct: 0 };
   var IF = { q: "", st: "all", role: "" };
-  var HIRE = [{ k: "applied", t: "Applied" }, { k: "screening", t: "Screening" }, { k: "selected", t: "Selected" }, { k: "joined", t: "Joined" }, { k: "rejected", t: "Rejected" }];
+  var HIRE = [{ k: "applied", t: "Applied" }, { k: "screening", t: "Interview" }, { k: "selected", t: "Selected" }, { k: "joined", t: "Joined" }, { k: "rejected", t: "Rejected" }];
   function isIntern(l) { return l.kind ? l.kind === "intern" : l.course === "Intern / Counsellor applicant"; }
   /* students and trainers (from the LMS users list) are not leads */
   function isPerson(l) { return l.kind === "student" || l.kind === "trainer"; }
@@ -465,9 +465,11 @@
     return '<div class="lead" data-iid="' + esc(l.id) + '"><div><div class="nm">' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + "</div></div>" +
       '<div class="acts"><a class="icon-btn call" href="tel:+' + esc(l.id) + '" aria-label="Call">📞</a>' +
       '<a class="icon-btn wa" href="' + esc(waLink(l)) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div>' +
-      '<div class="meta"><select class="irl" data-rid="' + esc(l.id) + '"' + (ADMIN ? "" : " disabled") + ' aria-label="Role" style="margin:0 6px 0 0">' + PLAN.map(function (p) { return p.r; }).concat(["Not specified"]).map(function (r) { return '<option' + (roleOf(l) === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select>" +
-      '<select class="hire" data-hid="' + esc(l.id) + '"' + (ADMIN ? "" : " disabled") + ' aria-label="Status" style="margin:0 6px">' + HIRE.map(function (h) { return '<option value="' + h.k + '"' + (hireOf(l) === h.k ? " selected" : "") + ">" + h.t + "</option>"; }).join("") + "</select>" +
+      '<div class="meta"><select class="irl" data-rid="' + esc(l.id) + '" aria-label="Role" style="margin:0 6px 0 0">' + PLAN.map(function (p) { return p.r; }).concat(["Not specified"]).map(function (r) { return '<option' + (roleOf(l) === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select>" +
+      '<select class="hire" data-hid="' + esc(l.id) + '" aria-label="Status" style="margin:0 6px">' + HIRE.map(function (h) { return '<option value="' + h.k + '"' + (hireOf(l) === h.k ? " selected" : "") + ">" + h.t + "</option>"; }).join("") + "</select>" +
       (l.lastContact ? "· last contact " + esc(l.lastContact) : "") +
+      '<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center"><span class="small muted">🎤 Interview</span><input type="datetime-local" class="iint" data-nid="' + esc(l.id) + '" value="' + esc(l.interviewAt || "") + '" style="width:auto;margin:0"><button class="btn line sm inote" data-nid="' + esc(l.id) + '" type="button">' + (l.interviewNote ? "Edit feedback" : "Add feedback") + "</button></div>" +
+      (l.interviewNote ? '<div class="small" style="margin-top:6px;white-space:normal">📝 ' + esc(String(l.interviewNote).slice(0, 300)) + (l.interviewBy ? ' <span class="muted">— ' + esc(l.interviewBy) + "</span>" : "") + "</div>" : "") +
       (l.lastNote ? '<div class="small muted" style="margin-top:6px;white-space:normal">' + esc(String(l.lastNote).slice(0, 160)) + "</div>" : "") + "</div></div>";
   }
   function pageInterns() {
@@ -491,10 +493,26 @@
         log(id, "note", "Intern role → " + v).catch(function () {});
       };
     });
+    $$(".iint", view).forEach(function (inp) {
+      inp.onchange = function () {
+        var id = inp.dataset.nid;
+        patch(id, { interviewAt: inp.value, interviewBy: ME.name || ME.email, hireStage: hireOf(INTERNS.filter(function (x) { return x.id === id; })[0] || {}) === "applied" ? "screening" : hireOf(INTERNS.filter(function (x) { return x.id === id; })[0] || {}) }).then(function () { toast("Interview time saved"); }).catch(function (e) { toast(friendly(e), true); });
+        log(id, "note", "Interview set for " + inp.value).catch(function () {});
+      };
+    });
+    $$(".inote", view).forEach(function (b) {
+      b.onclick = function () {
+        var id = b.dataset.nid, l = INTERNS.filter(function (x) { return x.id === id; })[0] || {};
+        var t = prompt("Interview feedback for " + (l.name || id), l.interviewNote || ""); if (t == null) return;
+        patch(id, { interviewNote: t.trim(), interviewBy: ME.name || ME.email }).then(function () { toast("Feedback saved"); pageInterns(); }).catch(function (e) { toast(friendly(e), true); });
+        log(id, "note", "Interview feedback: " + t.trim()).catch(function () {});
+      };
+    });
     $$(".hire", view).forEach(function (sel) {
       sel.onclick = function (e) { e.stopPropagation(); };
       sel.onchange = function () {
-        var id = sel.dataset.hid, v = sel.value;
+        var id = sel.dataset.hid, v = sel.value, lead = INTERNS.filter(function (x) { return x.id === id; })[0] || {}, role = roleOf(lead), plan = PLAN.filter(function (p) { return p.r === role; })[0];
+        if ((v === "selected" || v === "joined") && plan && hireOf(lead) !== "selected" && hireOf(lead) !== "joined" && planCount(role, ["selected", "joined"]) >= plan.n && !confirm(role + " already has all " + plan.n + " seats filled. Select anyway?")) { sel.value = hireOf(lead); return; }
         patch(id, { hireStage: v }).then(function () { toast("Saved"); }).catch(function (e) { toast(friendly(e), true); });
         log(id, "note", "Intern status → " + v).catch(function () {});
       };

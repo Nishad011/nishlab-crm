@@ -52,10 +52,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="/firebase-config.js"></script>
+<script>if(!(window.firebase&&firebase.auth&&firebase.firestore)){["app","auth","firestore"].forEach(function(n){document.write('<script src="https://cdn.jsdelivr.net/npm/firebase@10.7.1/firebase-'+n+'-compat.js"><\/script>')})}</script>
+<script src="/firebase-config.js?v=2"></script>
 <script>
 (function(){
-  var B=window.LMS_BACKEND,mode="in",$=function(i){return document.getElementById(i)};
+  function no(){return Promise.reject(new Error("The login service could not load on this network. Switch between Wi-Fi and mobile data, then reload the page."))}
+  var B=window.LMS_BACKEND||{auth:{signIn:no,signUp:no,reset:no,onChange:function(){}}},mode="in",$=function(i){return document.getElementById(i)};
   function msg(t,ok){var m=$("msg");m.hidden=!t;m.className=ok?"ok-box":"err-box";m.textContent=t||""}
   function setMode(m){mode=m;$("tabIn").setAttribute("aria-selected",m==="in");$("tabUp").setAttribute("aria-selected",m==="up");
     ["nameF","phoneF"].forEach(function(i){$(i).hidden=m!=="up"});$("forgot").hidden=m==="up";

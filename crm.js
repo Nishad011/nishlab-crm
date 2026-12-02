@@ -297,6 +297,7 @@
     var revenue = myConv.reduce(function (a, l) { return a + (Number(l.amount) || 0); }, 0);
     var html = (ADMIN ? "" : shiftCard() + claimCard()) + '<div class="phead"><div><h1>Hi ' + esc(first(ME.name) || "there") + ' 👋</h1><p>' +
       (ADMIN ? "All leads across the team." : "Your leads and follow-ups for today.") + '</p></div><a class="btn" href="#/add">+ Add lead</a></div>' +
+      '<form id="tsf" class="row" style="gap:8px;margin-bottom:14px" role="search"><input id="tq" type="search" style="flex:1;min-width:0" placeholder="Search leads by name or phone number" autocomplete="off"><button class="btn" type="submit">🔍 Search</button></form>' +
       '<div class="kpis">' +
       '<a class="kpi bad" href="#/leads" data-f="overdue"><b>' + overdue.length + "</b><small>Overdue follow-ups</small></a>" +
       '<a class="kpi warn" href="#/leads" data-f="today"><b>' + due.length + "</b><small>Due today</small></a>" +
@@ -313,6 +314,7 @@
       '<div class="sec-t"><h3>New leads to contact</h3></div>' + list(freshRest.slice(0, 30), fresh.length ? "All new leads are in the lists above." : "No new leads waiting.");
     view.innerHTML = html;
     wireCards(view); wireShift();
+    $("#tsf").onsubmit = function (e) { e.preventDefault(); F.q = $("#tq").value; F.stage = "all"; F.who = ""; nav("#/leads"); };
     $$("[data-f]", view).forEach(function (a) { a.onclick = function () { F.stage = a.dataset.f; }; });
   }
   function byDue(a, b) { return (a.nextFollowUp || "9999") < (b.nextFollowUp || "9999") ? -1 : 1; }
@@ -326,10 +328,12 @@
   function filtered() {
     var t = today(), q = F.q.toLowerCase().trim(), qd = q.replace(/\D/g, "");
     var arr = scoped().filter(function (l) {
-      if (F.stage === "open" && !isOpen(l)) return false;
-      if (F.stage === "overdue" && !(isOpen(l) && l.nextFollowUp && l.nextFollowUp < t)) return false;
-      if (F.stage === "today" && !(isOpen(l) && l.nextFollowUp === t)) return false;
-      if (STAGES.some(function (s) { return s.k === F.stage; }) && l.stage !== F.stage) return false;
+      if (!q) {   // while searching, look through every stage (converted and lost too)
+        if (F.stage === "open" && !isOpen(l)) return false;
+        if (F.stage === "overdue" && !(isOpen(l) && l.nextFollowUp && l.nextFollowUp < t)) return false;
+        if (F.stage === "today" && !(isOpen(l) && l.nextFollowUp === t)) return false;
+        if (STAGES.some(function (s) { return s.k === F.stage; }) && l.stage !== F.stage) return false;
+      }
       if (F.source && l.source !== F.source) return false;
       if (F.course && l.course !== F.course) return false;
       if (q) {
@@ -353,10 +357,10 @@
       .concat([["all", "All", base.length]]);
     var arr = filtered();
     var srcs = SOURCES.concat(pool().map(function (l) { return l.source; })).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
-    view.innerHTML = '<div class="phead"><div><h1>Leads</h1><p>' + arr.length + " shown</p></div>" +
+    view.innerHTML = '<div class="phead"><div><h1>Leads</h1><p>' + arr.length + " shown" + (F.q.trim() ? " · searching all stages" : "") + "</p></div>" +
       '<div class="row"><a class="btn" href="#/add">+ Add lead</a>' + (MON ? '<button class="btn line" id="shr" type="button">Share these leads…</button>' : "") + (ADMIN ? '<button class="btn line" id="csv" type="button">Export CSV</button>' : "") + "</div></div>" +
       '<div class="stage-tabs">' + tabs.map(function (x) { return '<button type="button" data-s="' + x[0] + '" aria-pressed="' + (F.stage === x[0]) + '">' + esc(x[1]) + " · " + x[2] + "</button>"; }).join("") + "</div>" +
-      '<div class="filters"><input id="q" type="search" placeholder="Search name, number, course, note" value="' + esc(F.q) + '">' +
+      '<form id="sf" class="row" style="gap:8px;margin-bottom:10px" role="search"><input id="q" type="search" style="flex:1;min-width:0" placeholder="Search name, phone number, course, city, note" value="' + esc(F.q) + '" autocomplete="off"><button class="btn" type="submit">🔍 Search</button>' + (F.q ? '<button class="btn line" id="qx" type="button">Clear</button>' : "") + '</form><div class="filters">' +
       '<select id="fsrc"><option value="">All sources</option>' + opts(srcs, F.source) + "</select>" +
       '<select id="fcourse"><option value="">All courses</option>' + courseOptions(F.course) + "</select>" +
       (MON ? '<select id="fwho"><option value="">Everyone</option><option value="none"' + (F.who === "none" ? " selected" : "") + ">Unassigned</option>" +
@@ -370,6 +374,8 @@
     $$(".stage-tabs button", view).forEach(function (b) { b.onclick = function () { F.stage = b.dataset.s; LIMIT = 150; pageLeads(); }; });
     var qT;
     $("#q").oninput = function (e) { clearTimeout(qT); qT = setTimeout(function () { F.q = e.target.value; refreshList(); }, 200); };
+    $("#sf").onsubmit = function (e) { e.preventDefault(); F.q = $("#q").value; LIMIT = 150; pageLeads(); };
+    if ($("#qx")) $("#qx").onclick = function () { F.q = ""; pageLeads(); };
     $("#fsrc").onchange = function (e) { F.source = e.target.value; pageLeads(); };
     $("#fcourse").onchange = function (e) { F.course = e.target.value; pageLeads(); };
     $("#fsort").onchange = function (e) { F.sort = e.target.value; pageLeads(); };
@@ -378,7 +384,7 @@
     if ($("#csv")) $("#csv").onclick = function () { exportCsv(arr); };
     if ($("#shr")) $("#shr").onclick = function () { shareDialog(filtered().filter(isOpen), "the " + filtered().filter(isOpen).length + " open leads shown here"); };
   }
-  function refreshList() { var arr = filtered(); $("#lst").innerHTML = list(arr.slice(0, LIMIT), "No leads match."); $(".phead p", view).textContent = arr.length + " shown"; wireCards($("#lst")); }
+  function refreshList() { var arr = filtered(); $("#lst").innerHTML = list(arr.slice(0, LIMIT), "No leads match."); $(".phead p", view).textContent = arr.length + " shown" + (F.q.trim() ? " · searching all stages" : ""); wireCards($("#lst")); }
   function exportCsv(arr) {
     var cols = ["Name", "Phone", "Course", "Source", "City", "Email", "Stage", "Follow-up", "Assigned to", "Amount", "Lost reason", "Last note", "Created"];
     var rows = arr.map(function (l) {

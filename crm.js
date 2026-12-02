@@ -220,7 +220,7 @@
   function buildNav() {
     var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"]];
     if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/performance", "📊", "Performance"], ["#/report", "📝", "Report"], ["#/attendance", "🕒", "Attendance"], ["#/payouts", "💰", "Payouts"], ["#/settings", "⚙️", "Settings"]);
-    else if (LEAD) items.push(["#/assign", "🔀", "Assign"], ["#/report", "📝", "Report"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"]);
+    else if (LEAD) items.push(["#/interns", "🎓", "Interns"], ["#/assign", "🔀", "Assign"], ["#/report", "📝", "Report"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"]);
     $("#nav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '">' + i[2] + "</a>"; }).join("");
     $("#bnav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '"><span aria-hidden="true">' + i[1] + "</span>" + i[2] + "</a>"; }).join("");
     fixLinks(document);
@@ -254,7 +254,7 @@
       else if (h === "#/member" && MON) pageMember(MEMBER);
       else if (h === "#/leads") pageLeads();
       else if (h === "#/add") pageAdd();
-      else if (h === "#/interns" && ADMIN) pageInterns();
+      else if (h === "#/interns" && MON) pageInterns();
       else if (h === "#/import" && ADMIN) pageImport();
       else if (h === "#/team" && ADMIN) pageTeam();
       else if (h === "#/settings" && ADMIN) pageSettings();
@@ -465,8 +465,8 @@
     return '<div class="lead" data-iid="' + esc(l.id) + '"><div><div class="nm">' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + "</div></div>" +
       '<div class="acts"><a class="icon-btn call" href="tel:+' + esc(l.id) + '" aria-label="Call">📞</a>' +
       '<a class="icon-btn wa" href="' + esc(waLink(l)) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div>' +
-      '<div class="meta"><select class="irl" data-rid="' + esc(l.id) + '" aria-label="Role" style="margin:0 6px 0 0">' + PLAN.map(function (p) { return p.r; }).concat(["Not specified"]).map(function (r) { return '<option' + (roleOf(l) === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select>" +
-      '<select class="hire" data-hid="' + esc(l.id) + '" aria-label="Status" style="margin:0 6px">' + HIRE.map(function (h) { return '<option value="' + h.k + '"' + (hireOf(l) === h.k ? " selected" : "") + ">" + h.t + "</option>"; }).join("") + "</select>" +
+      '<div class="meta"><select class="irl" data-rid="' + esc(l.id) + '"' + (ADMIN ? "" : " disabled") + ' aria-label="Role" style="margin:0 6px 0 0">' + PLAN.map(function (p) { return p.r; }).concat(["Not specified"]).map(function (r) { return '<option' + (roleOf(l) === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select>" +
+      '<select class="hire" data-hid="' + esc(l.id) + '"' + (ADMIN ? "" : " disabled") + ' aria-label="Status" style="margin:0 6px">' + HIRE.map(function (h) { return '<option value="' + h.k + '"' + (hireOf(l) === h.k ? " selected" : "") + ">" + h.t + "</option>"; }).join("") + "</select>" +
       (l.lastContact ? "· last contact " + esc(l.lastContact) : "") +
       (l.lastNote ? '<div class="small muted" style="margin-top:6px;white-space:normal">' + esc(String(l.lastNote).slice(0, 160)) + "</div>" : "") + "</div></div>";
   }

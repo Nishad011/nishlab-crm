@@ -9,7 +9,7 @@
   var F = { q: "", stage: "open", source: "", course: "", who: "", sort: "due" };
   /* clean URLs: /crm/leads, /crm/team ... (no # and no .html). BASE is "/crm/" on the LMS host and "/" on a dedicated CRM host. */
   var BASE = location.pathname.indexOf("/crm/") === 0 ? "/crm/" : "/";
-  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "member"];
+  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "report", "member"];
   var ALL = [], INTERNS = [], PEOPLE = [], PMAP = {}, EMAP = {};
   var LEAD = false, MON = false, ALLLEADS = [], MEMBER = "", SESS = [], ASESS = [], PM = "", TICK = null, PAY = { stipend: 0, commission: 0, pct: 0 };
   var IF = { q: "", st: "all", role: "" };
@@ -176,6 +176,7 @@
       showWho();
       if (!p) return gate("No profile found", "Your login works but there is no team profile for " + u.email + ". Ask the admin.");
       ADMIN = p.role === "admin"; LEAD = !ADMIN && p.role === "counsellor" && p.isLead === true; MON = ADMIN || LEAD;
+      if (LEAD) F.who = ME.uid; /* a team leader starts on her own leads and can switch to anyone's */
       if (!ADMIN && p.role !== "counsellor") return gate("CRM is for the NISHLAB team", 'This account is a ' + esc(p.role) + ' account. Students and trainers use the <a href="https://lms.nishlabcreations.online/app.html">LMS</a>.');
       if (!ADMIN && !p.isApproved) return gate("Waiting for approval", "Your counsellor account is created. The admin will approve it shortly, then refresh this page.");
       if (!ADMIN && p.crmActive === false) return gate("Access paused", "Your CRM access is paused. Talk to the admin.");
@@ -205,8 +206,8 @@
   }
   function buildNav() {
     var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"]];
-    if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"], ["#/payouts", "💰", "Payouts"], ["#/settings", "⚙️", "Settings"]);
-    else if (LEAD) items.push(["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"], ["#/assign", "🔀", "Assign"]);
+    if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/performance", "📊", "Performance"], ["#/report", "📝", "Report"], ["#/attendance", "🕒", "Attendance"], ["#/payouts", "💰", "Payouts"], ["#/settings", "⚙️", "Settings"]);
+    else if (LEAD) items.push(["#/assign", "🔀", "Assign"], ["#/report", "📝", "Report"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"]);
     $("#nav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '">' + i[2] + "</a>"; }).join("");
     $("#bnav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '"><span aria-hidden="true">' + i[1] + "</span>" + i[2] + "</a>"; }).join("");
     fixLinks(document);
@@ -235,6 +236,7 @@
       if (h === "#/performance" && MON) pagePerformance();
       else if (h === "#/attendance" && MON) pageAttendance();
       else if (h === "#/assign" && MON) pageAssign();
+      else if (h === "#/report" && MON) pageReport();
       else if (h === "#/payouts" && ADMIN) pagePayouts();
       else if (h === "#/member" && MON) pageMember(MEMBER);
       else if (h === "#/leads") pageLeads();
@@ -255,7 +257,7 @@
     if (l.course) meta.push(esc(l.course));
     if (l.source) meta.push("· " + esc(l.source));
     if (l.nextFollowUp && isOpen(l)) meta.push("· 📅 " + dayLabel(l.nextFollowUp));
-    if (ADMIN) meta.push("· 👤 " + esc(teamName(l.assignedTo)));
+    if (MON) meta.push("· 👤 " + esc(teamName(l.assignedTo)));
     return '<div class="lead" role="button" tabindex="0" data-id="' + esc(l.id) + '">' +
       '<div><div class="nm">' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + "</div></div>" +
       '<div class="acts"><a class="icon-btn call" data-call="' + esc(l.id) + '" href="tel:+' + esc(l.id) + '" aria-label="Call">📞</a>' +
@@ -318,16 +320,18 @@
   function byUpdated(a, b) { return (toDate(b.updatedAt) || 0) - (toDate(a.updatedAt) || 0); }
 
   /* ---------- Leads ---------- */
+  /* admin and team leaders can look at anyone's leads (pick a person); counsellors only see their own */
+  function pool() { return MON ? ALLLEADS : LEADS; }
+  function scoped() { return pool().filter(function (l) { return !F.who || (l.assignedTo || "none") === F.who; }); }
   function filtered() {
     var t = today(), q = F.q.toLowerCase().trim(), qd = q.replace(/\D/g, "");
-    var arr = LEADS.filter(function (l) {
+    var arr = scoped().filter(function (l) {
       if (F.stage === "open" && !isOpen(l)) return false;
       if (F.stage === "overdue" && !(isOpen(l) && l.nextFollowUp && l.nextFollowUp < t)) return false;
       if (F.stage === "today" && !(isOpen(l) && l.nextFollowUp === t)) return false;
       if (STAGES.some(function (s) { return s.k === F.stage; }) && l.stage !== F.stage) return false;
       if (F.source && l.source !== F.source) return false;
       if (F.course && l.course !== F.course) return false;
-      if (F.who && (l.assignedTo || "none") !== F.who) return false;
       if (q) {
         var hay = [l.name, l.course, l.city, l.email, l.lastNote, l.source].join(" ").toLowerCase();
         if (hay.indexOf(q) < 0 && !(qd.length >= 4 && l.id.indexOf(qd) >= 0)) return false;
@@ -342,21 +346,21 @@
   }
   function pageLeads() {
     var t = today();
-    var count = function (fn) { return LEADS.filter(fn).length; };
+    var base = scoped(), count = function (fn) { return base.filter(fn).length; };
     var tabs = [["open", "Open", count(isOpen)], ["overdue", "Overdue", count(function (l) { return isOpen(l) && l.nextFollowUp && l.nextFollowUp < t; })],
       ["today", "Today", count(function (l) { return isOpen(l) && l.nextFollowUp === t; })]]
       .concat(STAGES.map(function (s) { return [s.k, s.t, count(function (l) { return l.stage === s.k; })]; }))
-      .concat([["all", "All", LEADS.length]]);
+      .concat([["all", "All", base.length]]);
     var arr = filtered();
-    var srcs = SOURCES.concat(LEADS.map(function (l) { return l.source; })).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    var srcs = SOURCES.concat(pool().map(function (l) { return l.source; })).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     view.innerHTML = '<div class="phead"><div><h1>Leads</h1><p>' + arr.length + " shown</p></div>" +
-      '<div class="row"><a class="btn" href="#/add">+ Add lead</a>' + (ADMIN ? '<button class="btn line" id="csv" type="button">Export CSV</button>' : "") + "</div></div>" +
+      '<div class="row"><a class="btn" href="#/add">+ Add lead</a>' + (MON ? '<button class="btn line" id="shr" type="button">Share these leads…</button>' : "") + (ADMIN ? '<button class="btn line" id="csv" type="button">Export CSV</button>' : "") + "</div></div>" +
       '<div class="stage-tabs">' + tabs.map(function (x) { return '<button type="button" data-s="' + x[0] + '" aria-pressed="' + (F.stage === x[0]) + '">' + esc(x[1]) + " · " + x[2] + "</button>"; }).join("") + "</div>" +
       '<div class="filters"><input id="q" type="search" placeholder="Search name, number, course, note" value="' + esc(F.q) + '">' +
       '<select id="fsrc"><option value="">All sources</option>' + opts(srcs, F.source) + "</select>" +
       '<select id="fcourse"><option value="">All courses</option>' + courseOptions(F.course) + "</select>" +
-      (ADMIN ? '<select id="fwho"><option value="">Everyone</option><option value="none"' + (F.who === "none" ? " selected" : "") + ">Unassigned</option>" +
-        TEAM.map(function (u) { return '<option value="' + esc(u.id) + '"' + (F.who === u.id ? " selected" : "") + ">" + esc(u.name) + "</option>"; }).join("") + "</select>" : "") +
+      (MON ? '<select id="fwho"><option value="">Everyone</option><option value="none"' + (F.who === "none" ? " selected" : "") + ">Unassigned</option>" +
+        TEAM.map(function (u) { return '<option value="' + esc(u.id) + '"' + (F.who === u.id ? " selected" : "") + ">" + esc(u.name) + (u.id === ME.uid ? " (me)" : "") + "</option>"; }).join("") + "</select>" : "") +
       '<select id="fsort"><option value="due"' + (F.sort === "due" ? " selected" : "") + '>Follow-up date</option><option value="new"' + (F.sort === "new" ? " selected" : "") + '>Newest</option><option value="updated"' + (F.sort === "updated" ? " selected" : "") + ">Recently updated</option></select></div>" +
       '<div id="lst">' + list(arr.slice(0, LIMIT), "No leads match.") + "</div>" +
       (arr.length > LIMIT ? '<p style="text-align:center;margin-top:14px"><button class="btn line" id="more" type="button">Show more</button></p>' : "");
@@ -372,6 +376,7 @@
     if ($("#fwho")) $("#fwho").onchange = function (e) { F.who = e.target.value; pageLeads(); };
     if ($("#more")) $("#more").onclick = function () { LIMIT += 150; pageLeads(); };
     if ($("#csv")) $("#csv").onclick = function () { exportCsv(arr); };
+    if ($("#shr")) $("#shr").onclick = function () { shareDialog(filtered().filter(isOpen), "the " + filtered().filter(isOpen).length + " open leads shown here"); };
   }
   function refreshList() { var arr = filtered(); $("#lst").innerHTML = list(arr.slice(0, LIMIT), "No leads match."); $(".phead p", view).textContent = arr.length + " shown"; wireCards($("#lst")); }
   function exportCsv(arr) {
@@ -657,13 +662,84 @@
     };
   }
   /* assign leads to team members: admin, and team leaders */
-  async function assignMany(ids, pick) {
-    var counts = openCounts();
-    for (var i = 0; i < ids.length; i += 400) {
+  /* pairs = [[leadId, newOwnerUid], ...]. Saves the new owners first; the history line on each lead is best effort. */
+  async function applyAssign(pairs) {
+    var prev = {};
+    pairs = pairs.filter(function (p) { var l = byId(p[0]); prev[p[0]] = l ? l.assignedTo || "" : ""; return p[1] && prev[p[0]] !== p[1]; });
+    for (var i = 0; i < pairs.length; i += 400) {
       var b = db.batch();
-      ids.slice(i, i + 400).forEach(function (id) { b.update(db.doc("leads/" + id), { assignedTo: pick(counts), updatedAt: FV.serverTimestamp(), updatedBy: ME.uid }); });
+      pairs.slice(i, i + 400).forEach(function (p) { b.update(db.doc("leads/" + p[0]), { assignedTo: p[1], updatedAt: FV.serverTimestamp(), updatedBy: ME.uid }); });
       await b.commit();
     }
+    try {
+      for (var j = 0; j < pairs.length; j += 200) {
+        var hb = db.batch();
+        pairs.slice(j, j + 200).forEach(function (p) {
+          var from = prev[p[0]];
+          hb.set(db.collection("leads/" + p[0] + "/activity").doc(), { type: "update", text: (from ? "Moved from " + teamName(from) + " to " + teamName(p[1]) : "Assigned to " + teamName(p[1])) + " by " + (ME.name || ME.email), by: ME.uid, byName: ME.name || ME.email, at: FV.serverTimestamp() });
+        });
+        await hb.commit();
+      }
+    } catch (e) {}
+    return pairs.length;
+  }
+  async function assignMany(ids, pick) {
+    var counts = openCounts();
+    return applyAssign(ids.map(function (id) { return [id, pick(counts)]; }));
+  }
+  /* Share a list of leads between ticked people, equally. subsets (optional) = [{t, fn}] lets the person narrow the list first. */
+  function shareDialog(list0, title, subsets) {
+    var team = activeTeam();
+    if (!list0.length) return toast("No leads to share", true);
+    if (!team.length) return toast("No approved counsellors yet", true);
+    var counts = openCounts(), list = list0, sh = $("#sheet");
+    OPEN_ID = "__share"; sh.hidden = false; $("#sheetBg").hidden = false; document.body.style.overflow = "hidden";
+    sh.innerHTML = '<button class="btn line sm x" type="button" id="shx">✕ Close</button><h2>Share leads</h2><p class="muted" style="margin-bottom:14px">Share ' + esc(title) + " with your team.</p>" +
+      (subsets ? '<div class="field"><label class="lbl" for="shsub">Which leads</label><select id="shsub">' + subsets.map(function (s, i) { return '<option value="' + i + '">' + esc(s.t) + "</option>"; }).join("") + "</select></div>" : "") +
+      '<div class="field"><label class="lbl" for="shn">How many (from the top of the list)</label><input id="shn" type="number" min="1" inputmode="numeric"><div class="small muted" id="shc" style="margin-top:4px"></div></div>' +
+      '<label class="lbl">Give to (tick one or more)</label><div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0 6px">' +
+      team.map(function (u) { return '<label class="chip" style="cursor:pointer"><input type="checkbox" class="shp" value="' + esc(u.id) + '"> ' + esc(u.name) + (u.isLead ? " (leader)" : "") + " · " + (counts[u.id] || 0) + " open</label>"; }).join("") + "</div>" +
+      '<p class="small" style="margin-bottom:14px"><a href="#" id="shall">Tick everyone</a> · <a href="#" id="shnone">Clear</a></p>' +
+      '<div class="small muted" id="shs" style="margin-bottom:12px"></div><div class="row"><button class="btn" id="shgo" type="button">Share</button><button class="btn line" id="shno" type="button">Cancel</button></div>';
+    function setList(l) {
+      list = l; var n = $("#shn"); n.max = Math.max(1, l.length); n.value = l.length || 1;
+      $("#shc").textContent = l.length + " lead" + (l.length === 1 ? "" : "s") + " available";
+      $("#shgo").disabled = !l.length; sum();
+    }
+    function ticked() { return $$(".shp:checked", sh).map(function (c) { return c.value; }); }
+    function sum() {
+      var p = ticked(), n = Math.max(0, Math.min(list.length, parseInt($("#shn").value, 10) || 0));
+      $("#shs").textContent = p.length && n ? n + " leads → " + p.length + " " + (p.length === 1 ? "person" : "people") + " (about " + Math.ceil(n / p.length) + " each)" : "";
+    }
+    $("#shx").onclick = closeSheet; $("#shno").onclick = closeSheet;
+    $("#shn").oninput = sum;
+    $$(".shp", sh).forEach(function (c) { c.onchange = sum; });
+    $("#shall").onclick = function (e) { e.preventDefault(); $$(".shp", sh).forEach(function (c) { c.checked = true; }); sum(); };
+    $("#shnone").onclick = function (e) { e.preventDefault(); $$(".shp", sh).forEach(function (c) { c.checked = false; }); sum(); };
+    if (subsets) $("#shsub").onchange = function () { var s = subsets[+$("#shsub").value]; setList(list0.filter(s.fn)); };
+    $("#shgo").onclick = async function () {
+      var ppl = ticked(), n = Math.max(1, Math.min(list.length, parseInt($("#shn").value, 10) || 0));
+      if (!ppl.length) return toast("Tick at least one person", true);
+      if (!confirm("Share " + n + " lead" + (n === 1 ? "" : "s") + " between " + ppl.map(teamName).join(", ") + "?")) return;
+      var k = 0, pairs = list.slice(0, n).map(function (l) {
+        var to = ppl[k++ % ppl.length];
+        if (to === l.assignedTo && ppl.length > 1) to = ppl[k++ % ppl.length];
+        return [l.id, to];
+      });
+      $("#shgo").disabled = true;
+      try { var done = await applyAssign(pairs); toast(done ? done + " lead" + (done === 1 ? "" : "s") + " shared" : "Nothing to move — they already have these leads"); closeSheet(); }
+      catch (e) { toast(friendly(e), true); $("#shgo").disabled = false; }
+    };
+    setList(list0);
+  }
+  /* who has how many leads, with a button to share someone's leads with others */
+  function moveCard() {
+    var rows = members().map(function (u) {
+      var s = stats(u.id);
+      return "<tr><td><b>" + esc(u.name) + "</b>" + (u.isLead ? ' <span class="chip">leader</span>' : "") + (u.crmActive === false ? ' <span class="chip warn">paused</span>' : "") + "</td><td>" + s.open + '</td><td class="' + (s.overdue ? "due-bad" : "") + '">' + s.overdue + "</td><td>" + s.fresh + '</td><td><button class="btn line sm" type="button" data-from="' + esc(u.id) + '"' + (s.open ? "" : " disabled") + ">Share their leads…</button></td></tr>";
+    }).join("");
+    return '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:4px">Who has how many leads</h3><p class="small muted" style="margin-bottom:8px">Someone has too many or is on leave? Take some of their leads and share them with others.</p>' +
+      '<div class="scroll-x"><table class="t"><tr><th>Name</th><th>Open</th><th>Overdue</th><th>Not contacted</th><th></th></tr>' + (rows || '<tr><td colspan="5" class="muted">No approved counsellors yet.</td></tr>') + "</table></div></div>";
   }
   function pageAssign() {
     var un = ALLLEADS.filter(function (l) { return isOpen(l) && !l.assignedTo; }).sort(byNewest), team = activeTeam();
@@ -671,7 +747,7 @@
     view.innerHTML = '<div class="phead"><div><h1>Assign leads</h1><p>' + un.length + " open leads have no owner. Give them to counsellors and interns.</p></div></div>" +
       (team.length ? '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Quick assign</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span>Give the newest</span><input id="an" type="number" min="1" max="' + Math.max(1, un.length) + '" value="' + Math.min(25, un.length || 1) + '" style="max-width:90px"><span>leads to</span>' + sel("at") + '<button class="btn" id="ago1" type="button"' + (un.length ? "" : " disabled") + '>Assign</button></div>' +
         '<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><b>Share between several people</b><div class="row" style="gap:8px;flex-wrap:wrap;margin:8px 0">' + team.map(function (u) { return '<label class="chip" style="cursor:pointer"><input type="checkbox" class="apeo" value="' + esc(u.id) + '" checked> ' + esc(u.name) + "</label>"; }).join("") + '</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span>Share the newest</span><input id="ashn" type="number" min="1" max="' + Math.max(1, un.length) + '" value="' + un.length + '" style="max-width:100px"><span>leads equally</span><button class="btn line" id="aeven" type="button"' + (un.length ? "" : " disabled") + ">Share</button></div></div></div>" +
-        '<div class="card"><h3 style="margin-bottom:8px">Pick leads</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label><input type="checkbox" id="aall"> Select all shown</label><span>or first</span><input id="afn" type="number" min="1" value="10" style="max-width:80px"><button class="btn line sm" id="afb" type="button">Select</button><span class="muted">→</span>' + sel("ap") + '<button class="btn" id="apick" type="button">Assign selected</button></div>' +
+        moveCard() + '<div class="card"><h3 style="margin-bottom:8px">Pick leads</h3><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label><input type="checkbox" id="aall"> Select all shown</label><span>or first</span><input id="afn" type="number" min="1" value="10" style="max-width:80px"><button class="btn line sm" id="afb" type="button">Select</button><span class="muted">→</span>' + sel("ap") + '<button class="btn" id="apick" type="button">Assign selected</button></div>' +
         (un.length ? '<div class="leads">' + un.slice(0, 200).map(function (l) { return '<label class="lead" style="cursor:pointer"><div><div class="nm"><input type="checkbox" class="ack" value="' + esc(l.id) + '"> ' + esc(l.name || "No name") + '</div><div class="small muted">' + esc(prettyPhone(l.id)) + (l.course ? " · " + esc(l.course) : "") + '</div></div><div class="meta"><span class="st st-' + esc(l.stage) + '">' + esc(stageName(l.stage)) + "</span></div></label>"; }).join("") + "</div>" : '<div class="empty">Every open lead has an owner. 👍</div>') + "</div>"
         : '<div class="warn-box">No approved counsellors yet. Approve them on the Team page first.</div>');
     if (!team.length) return;
@@ -682,9 +758,134 @@
       if (!ppl.length) return toast("Tick at least one person", true);
       var i = 0; if (confirm("Share the newest " + n + " leads equally between " + ppl.length + " people?")) go(un.slice(0, n).map(function (l) { return l.id; }), function () { return ppl[i++ % ppl.length]; }, "shared out");
     };
+    $$("[data-from]", view).forEach(function (b) {
+      b.onclick = function () {
+        var uid = b.dataset.from, mine = ALLLEADS.filter(function (l) { return l.assignedTo === uid && isOpen(l); }).sort(byNewest), t = today();
+        shareDialog(mine, teamName(uid) + "'s open leads", [
+          { t: "All open leads", fn: function () { return true; } },
+          { t: "Not contacted yet (New)", fn: function (l) { return l.stage === "new"; } },
+          { t: "Overdue follow-ups", fn: function (l) { return l.nextFollowUp && l.nextFollowUp < t; } },
+          { t: "No answer", fn: function (l) { return l.stage === "noanswer"; } }
+        ]);
+      };
+    });
     $("#afb").onclick = function () { var n = parseInt($("#afn").value, 10) || 0; $$(".ack", view).forEach(function (c, i) { c.checked = i < n; }); };
     $("#aall").onchange = function (e) { $$(".ack", view).forEach(function (c) { c.checked = e.target.checked; }); };
     $("#apick").onclick = function () { var to = $("#ap").value; go($$(".ack:checked", view).map(function (c) { return c.value; }), function () { return to; }, "assigned"); };
+  }
+
+  /* ---------- Today's report (admin + team leaders) ---------- */
+  var REPORT_NOTE = "";
+  function longDate(d) { return d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }); }
+  async function buildReport() {
+    var t0 = today(), start = new Date(); start.setHours(0, 0, 0, 0);
+    var onDay = function (ts) { var d = toDate(ts); return !!d && d >= start; };
+    var by = {}, M = function (uid) { return by[uid] = by[uid] || { calls: 0, wa: 0, notes: 0, demo: 0, lost: 0, added: 0, worked: {} }; };
+    /* leads somebody worked on today (an import or reassignment alone does not count) */
+    var cand = ALLLEADS.filter(function (l) { return onDay(l.lastContactAt) || onDay(l.convertedAt) || onDay(l.createdAt) || (onDay(l.updatedAt) && l.updatedBy && l.updatedBy === l.assignedTo); });
+    var capped = cand.length > 400; cand = cand.slice(0, 400);
+    var ok = 0, failed = 0;
+    async function one(l) {
+      try {
+        var s = await db.collection("leads/" + l.id + "/activity").where("at", ">=", start).get(); ok++;
+        s.docs.forEach(function (d) {
+          var a = d.data(), m = M(a.by || "?"), tx = String(a.text || "");
+          if (a.type === "call") { m.calls++; m.worked[l.id] = 1; }
+          else if (a.type === "whatsapp") { m.wa++; m.worked[l.id] = 1; }
+          else if (a.type === "note") { m.notes++; m.worked[l.id] = 1; }
+          else if (a.type === "created") m.added++;
+          else if (a.type === "update") {
+            if (/→ Demo booked$/.test(tx)) m.demo++;
+            else if (/^Marked lost/.test(tx)) m.lost++;
+            if (/^Stage:|^Follow-up|^🎉|^Marked lost/.test(tx)) m.worked[l.id] = 1;
+          }
+        });
+      } catch (e) { failed++; }
+    }
+    for (var i = 0; i < cand.length; i += 12) await Promise.all(cand.slice(i, i + 12).map(one));
+    var docsOnly = cand.length > 0 && ok === 0;
+    if (docsOnly) cand.forEach(function (l) { if (onDay(l.lastContactAt) && l.assignedTo) M(l.assignedTo).worked[l.id] = 1; });
+    var sess = []; try { sess = (await fetchMonth(month())).filter(function (s) { return s.date === t0; }); } catch (e) {}
+    var people = members().filter(function (u) { return u.crmActive !== false; });
+    if (ADMIN && by[ME.uid] && !people.some(function (u) { return u.id === ME.uid; })) people = people.concat([{ id: ME.uid, name: ME.name || ME.email, role: "admin" }]);
+    var adm = ALLLEADS.filter(function (l) { return l.stage === "converted" && onDay(l.convertedAt); });
+    var rows = people.map(function (u) {
+      var mine = ALLLEADS.filter(function (l) { return l.assignedTo === u.id; }), op = mine.filter(isOpen), m = by[u.id] || M(u.id);
+      var my = sess.filter(function (s) { return s.uid === u.id; }), d = dayMap(my)[t0] || { ms: 0 };
+      var a = adm.filter(function (l) { return l.assignedTo === u.id; });
+      return { u: u, ms: d.ms, running: my.some(function (s) { return !s.outAt; }), calls: m.calls, wa: m.wa, notes: m.notes, demo: m.demo, lost: m.lost, worked: Object.keys(m.worked).length,
+        adm: a.length, rev: a.reduce(function (x, l) { return x + (Number(l.amount) || 0); }, 0), open: op.length,
+        overdue: op.filter(function (l) { return l.nextFollowUp && l.nextFollowUp < t0; }).length, due: op.filter(function (l) { return l.nextFollowUp === t0; }).length, fresh: op.filter(function (l) { return l.stage === "new"; }).length };
+    }).sort(function (a, b) { return b.adm - a.adm || (b.calls + b.wa + b.worked) - (a.calls + a.wa + a.worked); });
+    var T = rows.reduce(function (a, r) {
+      ["calls", "wa", "notes", "demo", "lost", "worked", "adm", "rev", "open", "overdue", "due", "fresh", "ms"].forEach(function (k) { a[k] = (a[k] || 0) + r[k]; });
+      return a;
+    }, {});
+    var unassigned = ALLLEADS.filter(function (l) { return isOpen(l) && !l.assignedTo; }).length;
+    return { rows: rows, T: T, adm: adm, docsOnly: docsOnly, partial: failed > 0 && !docsOnly, capped: capped, unassigned: unassigned, at: new Date() };
+  }
+  function reportText(R, note) {
+    var T = R.T, L = [];
+    L.push("*NISHLAB CRM · Daily report*", longDate(R.at) + " · " + R.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) + " · by " + (ME.name || ME.email), "");
+    L.push("*Team total*");
+    L.push(R.docsOnly ? "Leads contacted: " + T.worked : "Calls: " + T.calls + " · WhatsApp: " + T.wa + " · Leads worked: " + T.worked);
+    L.push("Demos booked: " + T.demo + " · Admissions: " + T.adm + (T.rev ? " (" + money(T.rev) + ")" : "") + " · Lost: " + T.lost);
+    L.push("Open leads: " + T.open + " · Overdue: " + T.overdue + " · Not contacted: " + T.fresh + (R.unassigned ? " · Unassigned: " + R.unassigned : ""), "");
+    L.push("*By person*");
+    R.rows.forEach(function (r, i) {
+      L.push((i + 1) + ". " + r.u.name + " — " + hrs(r.ms) + (R.docsOnly ? " · Contacted " + r.worked : " · Calls " + r.calls + " · WA " + r.wa) + " · Demos " + r.demo + " · Admissions " + r.adm + (r.rev ? " (" + money(r.rev) + ")" : "") + " · Overdue " + r.overdue);
+    });
+    if (R.adm.length) { L.push("", "*Admissions today*"); R.adm.slice(0, 15).forEach(function (l) { L.push("• " + (l.name || prettyPhone(l.id)) + " — " + (l.course || "course") + " · " + money(l.amount) + " (" + teamName(l.assignedTo) + ")"); }); }
+    var att = attention(R); if (att.length) { L.push("", "*Needs attention*"); att.forEach(function (x) { L.push("• " + x); }); }
+    if (note) L.push("", "*Notes*", note);
+    return L.join("\n");
+  }
+  function attention(R) {
+    var out = [], off = R.rows.filter(function (r) { return !r.ms && !r.running; }).map(function (r) { return r.u.name; });
+    if (off.length) out.push("Did not clock in: " + off.join(", "));
+    var idle = R.rows.filter(function (r) { return (r.ms || r.running) && !(r.calls + r.wa + r.notes + r.worked); }).map(function (r) { return r.u.name; });
+    if (idle.length) out.push("Clocked in but no lead activity: " + idle.join(", "));
+    var od = R.rows.filter(function (r) { return r.overdue >= 10; }).map(function (r) { return r.u.name + " (" + r.overdue + ")"; });
+    if (od.length) out.push("10+ overdue follow-ups: " + od.join(", "));
+    if (R.unassigned) out.push(R.unassigned + " open leads have no owner — share them from Assign");
+    return out;
+  }
+  async function pageReport() {
+    view.innerHTML = '<div class="phead"><div><h1>Today\'s report</h1><p>' + esc(longDate(new Date())) + ' · building…</p></div></div><div class="spinner"></div>';
+    var R; try { R = await buildReport(); } catch (e) { view.innerHTML = '<div class="err-box">' + esc(friendly(e)) + "</div>"; return; }
+    if (curKey() !== "report") return;
+    var T = R.T, kp = function (n, t, c) { return '<div class="kpi ' + (c || "") + '"><b>' + n + "</b><small>" + t + "</small></div>"; };
+    var att = attention(R);
+    view.innerHTML = '<div class="phead"><div><h1>Today\'s report</h1><p>' + esc(longDate(R.at)) + " · updated " + esc(R.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })) + '</p></div><div class="row"><button class="btn line" id="rref" type="button">Refresh</button></div></div>' +
+      (R.docsOnly ? '<div class="warn-box" style="margin-bottom:14px">Calls and WhatsApp counts are not available to your login yet, so this shows leads contacted today. The admin can fix this by publishing the latest Firestore rules.</div>' : "") +
+      (R.partial ? '<div class="warn-box" style="margin-bottom:14px">Some leads\' history could not be read, so a few numbers may be slightly low.</div>' : "") +
+      (R.capped ? '<div class="warn-box" style="margin-bottom:14px">More than 400 leads were touched today, so only the first 400 were counted for calls and WhatsApp.</div>' : "") +
+      '<div class="kpis">' + (R.docsOnly ? kp(T.worked, "Leads contacted") : kp(T.calls, "Calls") + kp(T.wa, "WhatsApp") + kp(T.worked, "Leads worked")) + kp(T.demo, "Demos booked") + kp(T.adm, "Admissions" + (T.rev ? " · " + money(T.rev) : ""), "ok") + "</div>" +
+      (att.length ? '<div class="card" style="margin:14px 0"><h3 style="margin-bottom:6px">Needs attention</h3><ul style="margin:0;padding-left:18px">' + att.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>" : "") +
+      '<div class="card" style="margin:14px 0"><div class="scroll-x"><table class="t"><tr><th>Name</th><th>Shift</th>' + (R.docsOnly ? "<th>Contacted</th>" : "<th>Calls</th><th>WhatsApp</th><th>Worked</th>") + "<th>Demos</th><th>Admissions</th><th>Revenue</th><th>Open</th><th>Overdue</th><th>Not contacted</th></tr>" +
+      (R.rows.map(function (r) {
+        return '<tr><td><a href="#/member/' + esc(r.u.id) + '"><b>' + esc(r.u.name) + "</b></a>" + (r.u.isLead ? ' <span class="chip">leader</span>' : "") + "</td><td>" + (r.running ? '<span class="chip ok">on shift</span> ' : "") + hrs(r.ms) + "</td>" +
+          (R.docsOnly ? "<td>" + r.worked + "</td>" : "<td>" + r.calls + "</td><td>" + r.wa + "</td><td>" + r.worked + "</td>") + "<td>" + r.demo + "</td><td><b>" + r.adm + "</b></td><td>" + money(r.rev) + "</td><td>" + r.open + '</td><td class="' + (r.overdue ? "due-bad" : "") + '">' + r.overdue + "</td><td>" + r.fresh + "</td></tr>";
+      }).join("") || '<tr><td colspan="11" class="muted">No approved team members yet.</td></tr>') + "</table></div></div>" +
+      (R.adm.length ? '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:6px">Admissions today</h3>' + R.adm.slice(0, 30).map(function (l) { return "<div>🎉 <b>" + esc(l.name || prettyPhone(l.id)) + "</b> — " + esc(l.course || "course") + " · " + esc(money(l.amount)) + ' <span class="muted">(' + esc(teamName(l.assignedTo)) + ")</span></div>"; }).join("") + "</div>" : "") +
+      '<div class="card"><h3 style="margin-bottom:8px">Send the report</h3><div class="field"><label class="lbl" for="rnote">Your notes (optional) — added at the bottom of the report</label><textarea id="rnote" placeholder="Wins, problems, what the team needs tomorrow…">' + esc(REPORT_NOTE) + '</textarea></div>' +
+      '<div class="row" style="margin-bottom:12px"><button class="btn" id="rcopy" type="button">Copy report</button><a class="btn wa" id="rwa" target="_blank" rel="noopener" href="#">Send on WhatsApp</a><button class="btn line" id="rcsv" type="button">Download CSV</button></div>' +
+      '<pre id="rpre" style="white-space:pre-wrap;word-break:break-word;margin:0;font:13px/1.5 var(--mono,monospace);background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;padding:12px"></pre></div>';
+    var refresh = function () { REPORT_NOTE = $("#rnote").value; var tx = reportText(R, REPORT_NOTE.trim()); $("#rpre").textContent = tx; $("#rwa").href = "https://wa.me/?text=" + encodeURIComponent(tx); return tx; };
+    refresh();
+    $("#rnote").oninput = refresh;
+    $("#rref").onclick = function () { REPORT_NOTE = $("#rnote").value; pageReport(); };
+    $("#rcopy").onclick = async function () {
+      var tx = refresh();
+      try { await navigator.clipboard.writeText(tx); toast("Report copied — paste it in WhatsApp"); }
+      catch (e) { var ta = document.createElement("textarea"); ta.value = tx; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast("Report copied — paste it in WhatsApp"); } catch (x) { toast("Could not copy — select the text and copy it", true); } ta.remove(); }
+    };
+    $("#rcsv").onclick = function () {
+      var cols = ["Name", "Shift hours", "Calls", "WhatsApp", "Leads worked", "Notes", "Demos", "Admissions", "Revenue", "Lost", "Open leads", "Overdue", "Not contacted"];
+      var csv = [cols].concat(R.rows.map(function (r) { return [r.u.name, (r.ms / 3600000).toFixed(1), r.calls, r.wa, r.worked, r.notes, r.demo, r.adm, r.rev, r.lost, r.open, r.overdue, r.fresh]; })).map(function (r) { return r.map(function (v) { v = String(v == null ? "" : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(","); }).join("\n");
+      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" })); a.download = "nishlab-report-" + today() + ".csv"; a.click();
+    };
+    fixLinks(view);
   }
 
   /* ---------- Add lead ---------- */
@@ -776,7 +977,7 @@
       "<dt>Counsellor</dt><dd>" + esc(teamName(l.assignedTo)) + "</dd><dt>Contacted</dt><dd>" + (l.contactCount || 0) + " times" + (l.lastContactAt ? " · last " + esc(when(l.lastContactAt)) : "") + "</dd><dt>Added</dt><dd>" + esc(when(l.createdAt)) + "</dd>" +
       (isConv ? "<dt>Paid</dt><dd>" + esc(money(l.amount)) + "</dd>" : "") + (isLost ? "<dt>Lost reason</dt><dd>" + esc(l.lostReason || "") + "</dd>" : "") + "</dl>" +
       '<p class="row" style="margin-bottom:18px"><button class="btn line sm" id="edit" type="button">Edit details</button>' +
-      (ADMIN ? '<select id="reas" style="width:auto;flex:1 1 180px"><option value="">Move to…</option>' + activeTeam().concat(TEAM.filter(function (u) { return u.id === ME.uid; })).map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + "</option>"; }).join("") + '</select><button class="btn danger sm" id="del" type="button">Delete</button>' : "") + "</p>" +
+      (MON ? '<select id="reas" style="width:auto;flex:1 1 180px"><option value="">Move to…</option>' + activeTeam().concat(TEAM.filter(function (u) { return u.id === ME.uid && !activeTeam().some(function (a) { return a.id === u.id; }); })).map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + (u.id === ME.uid ? " (me)" : "") + "</option>"; }).join("") + "</select>" : "") + (ADMIN ? '<button class="btn danger sm" id="del" type="button">Delete</button>' : "") + "</p>" +
       '<h3 style="margin-bottom:10px">History</h3><ul class="tl" id="tl"><li class="muted">Loading…</li></ul>';
     $("#shx").onclick = closeSheet;
     $("#bcall").onclick = function () { quickContact(id, "call"); };

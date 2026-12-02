@@ -355,7 +355,8 @@
         if (STAGES.some(function (s) { return s.k === F.stage; }) && l.stage !== F.stage) return false;
       }
       if (F.source && l.source !== F.source) return false;
-      if (F.course && l.course !== F.course) return false;
+      if (F.course === "__none") { if (l.course) return false; }
+      else if (F.course && l.course !== F.course) return false;
       if (q) {
         var hay = [l.name, l.course, l.city, l.email, l.lastNote, l.source].join(" ").toLowerCase();
         if (hay.indexOf(q) < 0 && !(qd.length >= 4 && l.id.indexOf(qd) >= 0)) return false;
@@ -376,13 +377,19 @@
       .concat(STAGES.map(function (s) { return [s.k, s.t, count(function (l) { return l.stage === s.k; })]; }))
       .concat([["all", "All", base.length]]);
     var arr = filtered();
+    var keep = F.course; F.course = ""; var cbase = filtered(); F.course = keep;
+    var cc = {}; cbase.forEach(function (l) { var k = l.course || "__none"; cc[k] = (cc[k] || 0) + 1; });
+    var cnames = (CFG.courses || []).map(function (c) { return c.name; }); Object.keys(cc).forEach(function (k) { if (k !== "__none" && cnames.indexOf(k) < 0) cnames.push(k); });
+    var chips = '<div class="stage-tabs" aria-label="Courses"><button type="button" data-c="" aria-pressed="' + (!F.course) + '">All courses · ' + cbase.length + "</button>" +
+      cnames.filter(function (n) { return cc[n]; }).sort(function (a, b) { return cc[b] - cc[a]; }).map(function (n) { return '<button type="button" data-c="' + esc(n) + '" aria-pressed="' + (F.course === n) + '">' + esc(n) + " · " + cc[n] + "</button>"; }).join("") +
+      (cc.__none ? '<button type="button" data-c="__none" aria-pressed="' + (F.course === "__none") + '">No course yet · ' + cc.__none + "</button>" : "") + "</div>";
     var srcs = SOURCES.concat(pool().map(function (l) { return l.source; })).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
     view.innerHTML = '<div class="phead"><div><h1>Leads</h1><p>' + arr.length + " shown" + (F.q.trim() ? " · searching all stages" : "") + "</p></div>" +
       '<div class="row"><a class="btn" href="#/add">+ Add lead</a>' + (MON ? '<button class="btn line" id="shr" type="button">Share these leads…</button>' : "") + (ADMIN ? '<button class="btn line" id="csv" type="button">Export CSV</button>' : "") + "</div></div>" +
-      '<div class="stage-tabs">' + tabs.map(function (x) { return '<button type="button" data-s="' + x[0] + '" aria-pressed="' + (F.stage === x[0]) + '">' + esc(x[1]) + " · " + x[2] + "</button>"; }).join("") + "</div>" +
+      '<div class="stage-tabs">' + tabs.map(function (x) { return '<button type="button" data-s="' + x[0] + '" aria-pressed="' + (F.stage === x[0]) + '">' + esc(x[1]) + " · " + x[2] + "</button>"; }).join("") + "</div>" + chips +
       '<form id="sf" class="row" style="gap:8px;margin-bottom:10px" role="search"><input id="q" type="search" style="flex:1;min-width:0" placeholder="Search name, phone number, course, city, note" value="' + esc(F.q) + '" autocomplete="off"><button class="btn" type="submit">🔍 Search</button>' + (F.q ? '<button class="btn line" id="qx" type="button">Clear</button>' : "") + '</form><div class="filters">' +
       '<select id="fsrc"><option value="">All sources</option>' + opts(srcs, F.source) + "</select>" +
-      '<select id="fcourse"><option value="">All courses</option>' + courseOptions(F.course) + "</select>" +
+      '<select id="fcourse"><option value="">All courses</option><option value="__none"' + (F.course === "__none" ? " selected" : "") + ">No course yet</option>" + courseOptions(F.course === "__none" ? "" : F.course) + "</select>" +
       (MON ? '<select id="fwho"><option value="">Everyone</option><option value="none"' + (F.who === "none" ? " selected" : "") + ">Unassigned</option>" +
         TEAM.map(function (u) { return '<option value="' + esc(u.id) + '"' + (F.who === u.id ? " selected" : "") + ">" + esc(u.name) + (u.id === ME.uid ? " (me)" : "") + "</option>"; }).join("") + "</select>" : "") +
       '<select id="fsort"><option value="due"' + (F.sort === "due" ? " selected" : "") + '>Follow-up date</option><option value="new"' + (F.sort === "new" ? " selected" : "") + '>Newest</option><option value="updated"' + (F.sort === "updated" ? " selected" : "") + ">Recently updated</option></select></div>" +
@@ -390,6 +397,7 @@
       (arr.length > LIMIT ? '<p style="text-align:center;margin-top:14px"><button class="btn line" id="more" type="button">Show more</button></p>' : "");
     // if a filter was set from code to a value that is not a course, keep the page usable
     if (F.course && !$("#fcourse").value) F.course = "";
+    $$("[data-c]", view).forEach(function (b) { b.onclick = function () { F.course = b.dataset.c; LIMIT = 150; pageLeads(); }; });
     wireCards(view);
     $$(".stage-tabs button", view).forEach(function (b) { b.onclick = function () { F.stage = b.dataset.s; LIMIT = 150; pageLeads(); }; });
     var qT;

@@ -61,6 +61,7 @@
     stop();
     var t = ST.tab;
     if (t === "study") return pageStudy();
+    if (t === "guide") return pageGuide();
     if (t === "quiz") return ST.run ? pageQuestion() : pageIntro();
     if (t === "result") return ST.result ? pageResult() : (ST.tab = "home", render());
     if (t === "marks" && C.MON) return pageMarks();
@@ -68,7 +69,7 @@
   }
   function go(t) { ST.tab = t; render(); window.scrollTo(0, 0); }
   function tabs() {
-    var items = [["home", "Overview"], ["study", "Flashcards"], ["quiz", "Take the quiz"]];
+    var items = [["home", "Overview"], ["study", "Flashcards"], ["guide", "Sales guide"], ["quiz", "Take the quiz"]];
     if (C.MON) items.push(["marks", "Team marks"]);
     var cur = ST.tab === "result" ? "quiz" : ST.tab;
     return '<div class="stage-tabs" style="margin-bottom:14px" role="tablist">' + items.map(function (i) { return '<button type="button" data-tab="' + i[0] + '" aria-pressed="' + (cur === i[0]) + '">' + i[1] + "</button>"; }).join("") + "</div>";
@@ -116,6 +117,27 @@
         var s = sc[i], p = pct(s);
         return "<tr><td>" + (list.length - i) + "</td><td>" + esc(C.when(a.createdAt)) + "</td><td>" + s.course + "</td><td>" + s.calls + "</td><td><b>" + s.total + "</b></td><td>" + p + "% " + chip(band(p)) + "</td><td>" + (a.secs ? mmss(a.secs) : "—") + '</td><td><button class="btn line sm" type="button" data-att="' + esc(a.id) + '">Review</button></td></tr>';
       }).join("") + "</table></div>";
+  }
+
+  /* ---------- Sales guide ---------- */
+  function pageGuide() {
+    var G = BANK.guide;
+    if (!G) { view.innerHTML = head("Sales guide", "") + '<div class="empty">The sales guide did not load. Refresh the page.</div>'; wireTabs(); return; }
+    function ol(a) { return '<ol class="small" style="margin:0 0 0 18px;line-height:1.85">' + a.map(function (x) { return "<li>" + x + "</li>"; }).join("") + "</ol>"; }
+    function ul(a, raw) { return '<ul class="small" style="margin:0 0 0 18px;line-height:1.85">' + a.map(function (x) { return "<li>" + (raw ? x : esc(x)) + "</li>"; }).join("") + "</ul>"; }
+    view.innerHTML = head("Sales guide", "Course kaise sell karna hai: call flow, objections, closing. Fees as of " + esc(BANK.factsAsOf) + ".") +
+      '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Golden rule: sahi course do, dabao mat</h3><p class="small" style="margin-bottom:10px">' + esc(G.rule) + "</p>" + ol(G.steps) + "</div>" +
+      '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Kaun sa course kis lead ko</h3><p class="small muted" style="margin-bottom:10px">Quote karne se pehle current website fee list check karo.</p>' +
+      '<div class="scroll-x"><table class="t"><tr><th>Course</th><th>Hours</th><th>Fee</th><th>Isme kya hai</th></tr>' +
+      G.courses.map(function (r) { return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td><td>" + esc(r[3]) + "</td></tr>"; }).join("") +
+      '</table></div><p class="small muted" style="margin-top:10px">' + esc(G.courseNote) + "</p></div>" +
+      '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Objection handling: kya bolna hai</h3><p class="small muted" style="margin-bottom:10px">Har objection me pehle acknowledge karo, phir jawab do. Behas mat karo.</p>' +
+      '<div class="scroll-x"><table class="t"><tr><th>Lead bolta hai</th><th>Aap bolo</th></tr>' +
+      G.objections.map(function (r) { return "<tr><td><b>" + esc(r[0]) + "</b></td><td>" + esc(r[1]) + "</td></tr>"; }).join("") + "</table></div></div>" +
+      '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Close aur follow-up</h3>' + ul(G.close, true) + "</div>" +
+      '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:8px">Kabhi mat bolo, kabhi mat karo</h3>' + ul(G.never) + "</div>" +
+      '<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn line" type="button" data-tab="study">Practise with flashcards</button><button class="btn" type="button" data-tab="quiz">Take the quiz</button></div>';
+    wireTabs();
   }
 
   /* ---------- Flashcards ---------- */

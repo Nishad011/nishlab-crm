@@ -286,3 +286,56 @@ window.NLQUIZ_BANK.cards = [
   { id: "s44", sec: "scripts", f: "Lead hesitates at the end of a good call.", b: "“Aapko abhi bhi kis baat ka doubt hai?” Name the doubt aloud, answer it, and ask again." },
   { id: "s45", sec: "scripts", f: "After a call, what goes in the CRM?", b: "Status, the lead’s goal and objection, the course discussed and the dated next step." }
 ];
+
+/* ---------------- SALES GUIDE (shown in the "Sales guide" tab) ----------------
+   Same facts as the quiz, as of factsAsOf. When a fee changes, update here AND cards f02/f05/f08/f11/f14/f31. */
+window.NLQUIZ_BANK.guide = {
+  rule: "Lead ko wahi course do jo uske goal se match kare, aur har call ka end ek dated next step ke saath CRM me likho.",
+  steps: [
+    "<b>Opening (10 second):</b> apna naam, NISHLAB CREATIONS, kyun call kar rahe ho (unki enquiry), aur 5 minute ki permission.",
+    "<b>Poocho:</b> “Aap abhi kya padh ya kaam kar rahe ho, aur course ke baad kya banna chahte ho?”",
+    "<b>Recommend:</b> goal ke hisaab se course batao, phir hours aur confirmed fee.",
+    "<b>Objection:</b> pehle suno, acknowledge karo, phir sach jawab do.",
+    "<b>Close:</b> slot aur admission amount confirm karo, payment link bhejo. Agar abhi nahi, to dated next step lo."
+  ],
+  courses: [
+    ["AutoCAD (2D & 3D)", "18 din · 36 ghante", "₹6,000", "2D aur 3D drafting; exam kisi bhi Saturday"],
+    ["SolidWorks", "48 ghante", "₹8,000", "Part, assembly, drawing, GD&T, sheet metal, weldments, surfacing, portfolio, VBA macros, simulations"],
+    ["CATIA V5", "48 ghante", "₹10,000", "Part modelling, assembly/DMU kinematics, drawing aur GD&T, generative sheet metal aur surfacing, wire harnessing"],
+    ["ANSYS", "48 ghante", "₹12,000", "APDL, Workbench aur CFD"],
+    ["Advanced SolidWorks – SPM", "40 ghante · 20 classes", "₹15,000", "Special Purpose Machine design"]
+  ],
+  courseNote: "Beginner ko uske level ke hisaab se course do. Combo offer website se hata diya gaya hai, isliye tab tak promise mat karo jab tak team confirm na kare.",
+  objections: [
+    ["“Fees zyada hai.”", "“Samajh sakti hoon.” Phir batao fee me kya hai (live classes, recordings, daily assignments, certificate, lifetime portal) aur admission par maximum ₹6,000 lagta hai."],
+    ["“Main sochke bataunga.”", "“Bilkul. Aapko kis baat ka doubt hai: fees, timing ya course?” Doubt ka jawab do, aur callback ka din fix karo."],
+    ["“Dusre institute me kam fees hai.”", "Unki izzat karo. Apna fark batao: batch maximum 10 ka, personal attention, assignments. Demo pe compare karne ko bolo. Kabhi burai mat karo."],
+    ["“Online me doubt kaise solve honge?”", "Live classes me real time me puch sakte hain, recordings revise ke liye, portal lifetime. Demo proof ke liye do."],
+    ["“Job guarantee milega?”", "“Job ka promise main nahi kar sakti. Hum skills, assignments aur portfolio dete hain.”"],
+    ["“Time nahi hai.”", "4 slots hain (6–8, 2–4, 5–7, 8–10 PM) aur recordings bhi. “Kaunsa slot suit karega?”"],
+    ["“Parents se poochna hai.”", "“Bilkul. Main unse baat kar loon? Kab convenient rahega?” Time fix karo."],
+    ["“Paise abhi nahi hain.”", "Admission par maximum ₹6,000, baaki baad me. Phir bhi mushkil ho to unki date note karo aur usse pehle call karo."],
+    ["“YouTube pe free hai.”", "“Sahi baat hai. Par path, feedback, doubt solving aur accountability nahi milti.”"],
+    ["“Naya institute hai, trust kaise?”", "Sach bolo ki naye ho. Demo, class details aur trainer se baat karne ka mauka do. Jhoote review kabhi nahi."]
+  ],
+  close: [
+    "<b>Buying signal:</b> jab lead “batch kab start hoga?” poochhe, wo ready hai. Dobara pitch mat karo, seedha confirm karo.",
+    "<b>Close:</b> goal, course, slot aur admission amount ek baar dohrao. Phir poocho: “Kya hum aaj seat confirm kar dein?”",
+    "<b>Payment:</b> UPI QR payments.nishlabcreations.online par, screenshot wahin upload. Invoice apne aap ban jata hai. Admission par maximum ₹6,000.",
+    "<b>Payment ke baad:</b> lead ko Converted mark karo sahi course ke saath, aur student ko batao aage kya hoga (batch, portal, pehli class).",
+    "<b>Call uthayi nahi:</b> WhatsApp bhejo, CRM me No answer likho, alag time pe dobara try karo.",
+    "<b>Lead chup hai:</b> ek polite nudge, alag time pe call, aur CRM me dated follow-up.",
+    "<b>Har call ka end:</b> “Main aapko kal shaam 6 baje call karungi.” Din aur time CRM me likho. CRM me nahi to hua hi nahi."
+  ],
+  never: [
+    "Job ka promise.",
+    "Government, university ya AICTE recognition ka claim. Sirf batao ki certificate kya hai (75% attendance par milta hai).",
+    "Apne se discount dena. Bolo: “Main leader ya admin se check karke aaj hi batati hoon.”",
+    "Jhoota urgency. 10 students ka cap sach hai, par seat count pehle check karo.",
+    "Unconfirmed combo offer ya unconfirmed price.",
+    "Competitor ki burai.",
+    "Technical baat andaaze se. Pehle trainer ya team se confirm karo.",
+    "Lead ke “stop” bolne ke baad bhi call karna. Wajah CRM me likho.",
+    "Jhoote ya banaye hue reviews."
+  ]
+};

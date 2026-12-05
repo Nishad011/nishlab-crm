@@ -62,6 +62,7 @@
     var t = ST.tab;
     if (t === "study") return pageStudy();
     if (t === "guide") return pageGuide();
+    if (t === "res") return pageRes();
     if (t === "quiz") return ST.run ? pageQuestion() : pageIntro();
     if (t === "result") return ST.result ? pageResult() : (ST.tab = "home", render());
     if (t === "marks" && C.MON) return pageMarks();
@@ -69,7 +70,7 @@
   }
   function go(t) { ST.tab = t; render(); window.scrollTo(0, 0); }
   function tabs() {
-    var items = [["home", "Overview"], ["study", "Flashcards"], ["guide", "Sales guide"], ["quiz", "Take the quiz"]];
+    var items = [["home", "Overview"], ["study", "Flashcards"], ["guide", "Sales guide"], ["res", "Resources"], ["quiz", "Take the quiz"]];
     if (C.MON) items.push(["marks", "Team marks"]);
     var cur = ST.tab === "result" ? "quiz" : ST.tab;
     return '<div class="stage-tabs" style="margin-bottom:14px" role="tablist">' + items.map(function (i) { return '<button type="button" data-tab="' + i[0] + '" aria-pressed="' + (cur === i[0]) + '">' + i[1] + "</button>"; }).join("") + "</div>";
@@ -117,6 +118,26 @@
         var s = sc[i], p = pct(s);
         return "<tr><td>" + (list.length - i) + "</td><td>" + esc(C.when(a.createdAt)) + "</td><td>" + s.course + "</td><td>" + s.calls + "</td><td><b>" + s.total + "</b></td><td>" + p + "% " + chip(band(p)) + "</td><td>" + (a.secs ? mmss(a.secs) : "—") + '</td><td><button class="btn line sm" type="button" data-att="' + esc(a.id) + '">Review</button></td></tr>';
       }).join("") + "</table></div>";
+  }
+
+  /* ---------- Resources ---------- */
+  function pageRes() {
+    var R = BANK.resources || {}, cfg = (C.cfg && C.cfg()) || {}, seen = {}, refs = [];
+    function a(u, t) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer"><u>' + esc(t) + "</u></a>"; }
+    function list(rows) { return '<ul style="list-style:none;margin:0;padding:0">' + rows.map(function (r) { return '<li style="padding:9px 0;border-top:1px solid var(--line,#2a2a2a)"><b>' + a(r.u, r.t) + "</b>" + (r.v ? '<span class="small muted"> · ' + esc(r.v) + "</span>" : "") + (r.d ? '<p class="small muted" style="margin:3px 0 0">' + esc(r.d) + "</p>" : "") + "</li>"; }).join("") + "</ul>"; }
+    var syl = (cfg.courses || []).filter(function (c) { return c.syl; }).map(function (c) { return { t: c.name, u: c.syl, d: "Syllabus PDF" }; });
+    (BANK.questions || []).concat(BANK.cards || []).forEach(function (x) { (x.src || []).forEach(function (s) { if (!seen[s.u]) { seen[s.u] = 1; refs.push({ t: s.t, u: s.u }); } }); });
+    var enrol = cfg.enrollLink ? [{ t: "Enrollment & payment page", u: cfg.enrollLink }] : null;
+    var tools = (R.tools || []).map(function (x) { return enrol && x.u.indexOf("payments.") > -1 ? { t: x.t, u: cfg.enrollLink, d: x.d } : x; });
+    function card(h, sub, body) { return '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:4px">' + h + "</h3>" + (sub ? '<p class="small muted" style="margin-bottom:8px">' + sub + "</p>" : "") + body + "</div>"; }
+    view.innerHTML = head("Resources", "Saare links jo aapko calls me chahiye.") +
+      card("Tools", "Roz ke kaam ke links.", list(tools)) +
+      card("Course pages", "Lead ko course ka page bhejna ho to yahan se link lo.", list(R.courses || [])) +
+      (syl.length ? card("Syllabus PDFs", "CRM Settings ke Courses list se. Admin badle to yahan bhi badal jata hai.", list(syl)) : "") +
+      card("Contact", esc(R.address || ""), list(R.contact || [])) +
+      (refs.length ? card("Technical references", "Course ke terms samajhne ke liye (flashcards me bhi inhi ka source hai).", list(refs)) : "") +
+      '<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn line" type="button" data-tab="guide">Sales guide</button><button class="btn" type="button" data-tab="study">Flashcards</button></div>';
+    wireTabs();
   }
 
   /* ---------- Sales guide ---------- */

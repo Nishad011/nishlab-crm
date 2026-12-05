@@ -339,3 +339,28 @@ window.NLQUIZ_BANK.guide = {
     "Jhoote ya banaye hue reviews."
   ]
 };
+
+/* ---------------- RESOURCES TAB ----------------
+   Tools, course-page and contact links were opened and checked on 5 Dec 2026. Syllabus PDFs come live from CRM Settings (Courses list).
+   Technical reference links are collected automatically from the flashcards and quiz sources. */
+window.NLQUIZ_BANK.resources = {
+  tools: [
+    { t: "NISHLAB CRM", u: "https://crm.nishlabcreations.online/", d: "Your leads, calls, follow-ups and this training." },
+    { t: "Enrollment & payment page", u: "https://payments.nishlabcreations.online/", d: "Send this to a lead who is ready. UPI QR, screenshot upload, invoice is created automatically." },
+    { t: "NISHLAB website", u: "https://nishlabcreations.online/", d: "Courses, free demo and the Google reviews link. Share it when a lead wants to look around." },
+    { t: "Student LMS", u: "https://lms.nishlabcreations.online/", d: "Where students log in after joining: portal, recordings, assignments, certificate." }
+  ],
+  courses: [
+    { t: "AutoCAD Professional", u: "https://nishlabcreations.online/courses/autocad-professional/" },
+    { t: "SolidWorks Professional", u: "https://nishlabcreations.online/courses/solidworks-professional/" },
+    { t: "CATIA V5 Professional", u: "https://nishlabcreations.online/courses/catia-v5-professional/" },
+    { t: "ANSYS Workbench Professional", u: "https://nishlabcreations.online/courses/ansys-workbench-professional/" },
+    { t: "Advanced SolidWorks, SPM Design Engineering", u: "https://nishlabcreations.online/courses/advanced-solidworks-spm/" }
+  ],
+  contact: [
+    { t: "Official WhatsApp / call", v: "+91 84240 99617", u: "https://wa.me/918424099617" },
+    { t: "Official email", v: "nishad@nishlabcreations.com", u: "mailto:nishad@nishlabcreations.com" },
+    { t: "Reviews on Google", v: "See our Google reviews", u: "https://www.google.com/maps/search/?api=1&query=C.G.S.+Colony+Sector+7+Antop+Hill+Mumbai+400037" }
+  ],
+  address: "C.G.S. Colony, Sector 7, Antop Hill, Mumbai 400037"
+};

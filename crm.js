@@ -227,7 +227,7 @@
   }
   /* what the quiz module (quiz.js) may use; marks visibility is enforced by Firestore rules, not by this object */
   function quizCtx() {
-    return { view: view, db: db, FV: FV, ME: ME, ADMIN: ADMIN, LEAD: LEAD, MON: MON, esc: esc, when: when, toDate: toDate, toast: toast, friendly: friendly, month: month(), members: members };
+    return { view: view, db: db, FV: FV, ME: ME, ADMIN: ADMIN, LEAD: LEAD, MON: MON, esc: esc, when: when, toDate: toDate, toast: toast, friendly: friendly, month: month(), members: members, cfg: function () { return CFG || {}; } };
   }
   /* clock at the top middle of every page (India time) */
   (function () {

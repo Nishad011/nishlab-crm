@@ -11,7 +11,13 @@
   var Q = BANK.questions, BY = {}, N = { course: 0, calls: 0 }, LET = "ABCD";
   Q.forEach(function (q) { BY[q.id] = q; N[q.sec]++; });
   var TOTAL = Q.length;
-  var SEC = { course: "Course knowledge", calls: "Call situations" };
+  var SEC = { course: "Course knowledge", calls: "Call situations", facts: "Quick facts", terms: "Engineering terms", scripts: "Call scripts" };
+  /* study deck = the 50 quiz questions + extra study-only cards (never marked) */
+  var CARDS = {}, DECK_ALL = [], DN = { course: 0, calls: 0, facts: 0, terms: 0, scripts: 0 };
+  Q.forEach(function (q) { CARDS[q.id] = { id: q.id, sec: q.sec, ctx: q.ctx, f: q.q, b: q.o[q.a], why: q.why, src: q.src, call: q.sec === "calls" }; });
+  (BANK.cards || []).forEach(function (c) { CARDS[c.id] = { id: c.id, sec: c.sec, f: c.f, b: c.b, src: c.src, call: c.sec === "scripts", term: c.sec === "terms" }; });
+  Object.keys(CARDS).forEach(function (k) { DECK_ALL.push(k); DN[CARDS[k].sec]++; });
+  var DTOTAL = DECK_ALL.length;
   var C = null, view = null, TIMER = null, KEYS = false;
   var ST = { tab: "home", mine: null, team: null, who: "", run: null, result: null, fc: null, rf: "all" };
 
@@ -88,7 +94,7 @@
       '<div class="kpis"><div class="kpi"><b>' + TOTAL + "</b><small>Questions</small></div>" +
       '<div class="kpi"><b>' + N.course + "</b><small>Course knowledge</small></div>" +
       '<div class="kpi"><b>' + N.calls + "</b><small>Call situations</small></div>" +
-      '<div class="kpi"><b>' + TOTAL + "</b><small>Flashcards to study</small></div></div>" +
+      '<div class="kpi"><b>' + DTOTAL + "</b><small>Flashcards to study</small></div></div>" +
       '<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:18px"><button class="btn line" type="button" data-tab="study">Study the flashcards</button><button class="btn" type="button" data-tab="quiz">' + (resume ? "Resume your quiz" : "Take the quiz") + "</button></div>" +
       '<div class="card" id="mine"><h3 style="margin-bottom:10px">Your marks</h3><div class="spinner"></div></div>';
     wireTabs();
@@ -113,18 +119,18 @@
   }
 
   /* ---------- Flashcards ---------- */
-  function fcDeck(filter) { return ids(filter); }
+  function fcDeck(filter) { return DECK_ALL.filter(function (id) { return !filter || filter === "all" || CARDS[id].sec === filter; }); }
   function pageStudy() {
     if (!ST.fc) ST.fc = { filter: "all", deck: fcDeck("all"), i: 0, flip: false };
-    var f = ST.fc, id = f.deck[f.i], q = BY[id];
-    var filters = [["all", "All " + TOTAL], ["course", "Course " + N.course], ["calls", "Call situations " + N.calls]];
+    var f = ST.fc, id = f.deck[f.i], q = CARDS[id];
+    var filters = [["all", "All " + DTOTAL], ["course", "Course " + DN.course], ["calls", "Call situations " + DN.calls], ["facts", "Quick facts " + DN.facts], ["terms", "Engineering terms " + DN.terms], ["scripts", "Call scripts " + DN.scripts]];
     view.innerHTML = head("Flashcards", "Read the question, think of your answer, then flip the card. Use ← → keys and Space on a computer.") +
       '<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:14px">' + filters.map(function (x) { return '<button type="button" class="chip' + (f.filter === x[0] ? " hot" : "") + '" data-fcf="' + x[0] + '" style="cursor:pointer">' + x[1] + "</button>"; }).join("") + '<button type="button" class="chip" id="fcShuffle" style="cursor:pointer">🔀 Shuffle</button></div>' +
       '<p class="small muted" style="margin-bottom:8px">Card ' + (f.i + 1) + " of " + f.deck.length + " · " + SEC[q.sec] + "</p>" +
       '<button type="button" class="fc-card' + (f.flip ? " back" : "") + '" id="fcCard" aria-label="Flip card">' +
       (f.flip ?
-        '<span class="mono">Answer</span><div class="fc-body">' + ctxBlock(q) + "<p><b>" + esc(q.o[q.a]) + "</b></p><p class=\"muted\" style=\"margin-top:10px\">" + esc(q.why) + "</p>" + srcLinks(q) + "</div>" :
-        '<span class="mono">' + (q.sec === "calls" ? "What do you say?" : "Question") + '</span><div class="fc-body">' + ctxBlock(q) + "<p><b>" + esc(q.q) + '</b></p><p class="small muted" style="margin-top:14px">Tap to flip</p></div>') +
+        '<span class="mono">Answer</span><div class="fc-body">' + ctxBlock(q) + "<p><b>" + esc(q.b) + "</b></p>" + (q.why ? "<p class=\"muted\" style=\"margin-top:10px\">" + esc(q.why) + "</p>" : "") + srcLinks(q) + "</div>" :
+        '<span class="mono">' + (q.call ? "What do you say?" : q.term ? "Term" : q.sec === "facts" ? "Fact" : "Question") + '</span><div class="fc-body">' + ctxBlock(q) + "<p><b>" + esc(q.f) + '</b></p><p class="small muted" style="margin-top:14px">Tap to flip</p></div>') +
       "</button>" +
       '<div class="row" style="gap:10px;margin-top:14px;justify-content:center"><button class="btn line" type="button" id="fcPrev"' + (f.i === 0 ? " disabled" : "") + '>← Previous</button><button class="btn line" type="button" id="fcFlip">Flip</button><button class="btn" type="button" id="fcNext"' + (f.i >= f.deck.length - 1 ? " disabled" : "") + ">Next →</button></div>";
     wireTabs();

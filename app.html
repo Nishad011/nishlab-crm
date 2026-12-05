@@ -10,10 +10,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css?v=23">
-<link rel="stylesheet" href="/crm.css?v=4">
+<link rel="stylesheet" href="/crm.css?v=5">
 </head>
 <body>
 <header class="cbar">
+  <div class="cclock" id="clock" role="timer" aria-label="Current time in India"><b id="clkT"></b><small id="clkD"></small></div>
   <a class="brand" href="#/"><img src="/logo.png" alt="" width="16" height="24"><span><b>NISHLAB</b> CRM</span></a>
   <nav class="cnav" id="nav" aria-label="Main"></nav>
   <div class="cwho" id="who" hidden><span class="avatar" id="avatar" aria-hidden="true"></span><span class="cwho-t"><b id="userName"></b><small id="roleChip"></small></span><button class="btn line sm" id="signOut" type="button">Log out</button></div>
@@ -28,6 +29,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
 <script>if(!(window.firebase&&firebase.auth&&firebase.firestore)){["app","auth","firestore"].forEach(function(n){document.write('<script src="https://cdn.jsdelivr.net/npm/firebase@10.7.1/firebase-'+n+'-compat.js"><\/script>')})}</script>
 <script src="/firebase-config.js?v=2"></script>
-<script src="/crm.js?v=16"></script>
+<script src="/quiz-bank.js?v=1"></script>
+<script src="/quiz.js?v=1"></script>
+<script src="/crm.js?v=17"></script>
 </body>
 </html>

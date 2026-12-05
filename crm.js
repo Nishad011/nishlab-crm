@@ -9,7 +9,7 @@
   var F = { q: "", stage: "open", source: "", course: "", who: "", sort: "due" };
   /* clean URLs: /crm/leads, /crm/team ... (no # and no .html). BASE is "/crm/" on the LMS host and "/" on a dedicated CRM host. */
   var BASE = location.pathname.indexOf("/crm/") === 0 ? "/crm/" : "/";
-  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "report", "member"];
+  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "report", "member", "quiz"];
   var ALL = [], INTERNS = [], PEOPLE = [], PMAP = {}, EMAP = {};
   var LEAD = false, MON = false, ALLLEADS = [], MEMBER = "", SESS = [], ASESS = [], PM = "", TICK = null, PAY = { stipend: 0, commission: 0, pct: 0 };
   var IF = { q: "", st: "all", role: "" };
@@ -218,13 +218,28 @@
     $("#signOut").onclick = function () { auth.signOut().then(function () { location.href = BASE; }); };
   }
   function buildNav() {
-    var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"]];
+    var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"], ["#/quiz", "🧠", "Quiz"]];
     if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/performance", "📊", "Performance"], ["#/report", "📝", "Report"], ["#/attendance", "🕒", "Attendance"], ["#/payouts", "💰", "Payouts"], ["#/settings", "⚙️", "Settings"]);
     else if (LEAD) items.push(["#/interns", "🎓", "Interns"], ["#/assign", "🔀", "Assign"], ["#/report", "📝", "Report"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"]);
     $("#nav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '">' + i[2] + "</a>"; }).join("");
     $("#bnav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '"><span aria-hidden="true">' + i[1] + "</span>" + i[2] + "</a>"; }).join("");
     fixLinks(document);
   }
+  /* what the quiz module (quiz.js) may use; marks visibility is enforced by Firestore rules, not by this object */
+  function quizCtx() {
+    return { view: view, db: db, FV: FV, ME: ME, ADMIN: ADMIN, LEAD: LEAD, MON: MON, esc: esc, when: when, toDate: toDate, toast: toast, friendly: friendly, month: month(), members: members };
+  }
+  /* clock at the top middle of every page (India time) */
+  (function () {
+    var t = document.getElementById("clkT"), d = document.getElementById("clkD");
+    if (!t) return;
+    function tick() {
+      var n = new Date();
+      t.textContent = n.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).toUpperCase();
+      d.textContent = n.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) + " · IST";
+    }
+    tick(); setInterval(tick, 1000);
+  })();
   var firstLoad = true;
   function listen() {
     var q = MON ? db.collection("leads") : db.collection("leads").where("assignedTo", "==", ME.uid);
@@ -253,6 +268,7 @@
       else if (h === "#/report" && MON) pageReport();
       else if (h === "#/payouts" && ADMIN) pagePayouts();
       else if (h === "#/member" && MON) pageMember(MEMBER);
+      else if (h === "#/quiz") { if (window.NLQUIZ) NLQUIZ.page(quizCtx()); else view.innerHTML = '<div class="err-box">The quiz did not load. Refresh the page.</div>'; }
       else if (h === "#/leads") pageLeads();
       else if (h === "#/add") pageAdd();
       else if (h === "#/interns" && MON) pageInterns();

@@ -131,6 +131,7 @@
     var tools = (R.tools || []).map(function (x) { return enrol && x.u.indexOf("payments.") > -1 ? { t: x.t, u: cfg.enrollLink, d: x.d } : x; });
     function card(h, sub, body) { return '<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:4px">' + h + "</h3>" + (sub ? '<p class="small muted" style="margin-bottom:8px">' + sub + "</p>" : "") + body + "</div>"; }
     view.innerHTML = head("Resources", "Saare links jo aapko calls me chahiye.") +
+      ((R.demos || []).length ? card("Demo recordings", "Lead ko demo bhejna ho to yahan se link lo.", list(R.demos)) : "") +
       card("Tools", "Roz ke kaam ke links.", list(tools)) +
       card("Course pages", "Lead ko course ka page bhejna ho to yahan se link lo.", list(R.courses || [])) +
       (syl.length ? card("Syllabus PDFs", "CRM Settings ke Courses list se. Admin badle to yahan bhi badal jata hai.", list(syl)) : "") +

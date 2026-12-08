@@ -344,6 +344,11 @@ window.NLQUIZ_BANK.guide = {
    Tools, course-page and contact links were opened and checked on 5 Dec 2026. Syllabus PDFs come live from CRM Settings (Courses list).
    Technical reference links are collected automatically from the flashcards and quiz sources. */
 window.NLQUIZ_BANK.resources = {
+  demos: [
+    { t: "AutoCAD demo recording", u: "https://drive.google.com/file/d/1aktl8wIrs1PTRfHfJkWUNsutmpzua135/view?usp=sharing" },
+    { t: "SolidWorks demo recording", u: "https://drive.google.com/file/d/1tZsTkuwb-zjyM3kC6hH40Exz_0cVVc-_/view?usp=sharing" },
+    { t: "ANSYS demo recording", u: "https://drive.google.com/file/d/1Q_I9oa-_heTjzBxQyd7aF2zn3oJrb_jD/view?usp=sharing" }
+  ],
   tools: [
     { t: "NISHLAB CRM", u: "https://crm.nishlabcreations.online/", d: "Your leads, calls, follow-ups and this training." },
     { t: "Enrollment & payment page", u: "https://payments.nishlabcreations.online/", d: "Send this to a lead who is ready. UPI QR, screenshot upload, invoice is created automatically." },

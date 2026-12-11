@@ -9,7 +9,7 @@
   var F = { q: "", stage: "open", source: "", course: "", who: "", sort: "due" };
   /* clean URLs: /crm/leads, /crm/team ... (no # and no .html). BASE is "/crm/" on the LMS host and "/" on a dedicated CRM host. */
   var BASE = location.pathname.indexOf("/crm/") === 0 ? "/crm/" : "/";
-  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "report", "member", "quiz"];
+  var ROUTES = ["today", "leads", "add", "import", "team", "settings", "interns", "performance", "attendance", "assign", "payouts", "report", "member", "quiz", "workshop"];
   var ALL = [], INTERNS = [], PEOPLE = [], PMAP = {}, EMAP = {};
   var LEAD = false, MON = false, ALLLEADS = [], MEMBER = "", SESS = [], ASESS = [], PM = "", TICK = null, PAY = { stipend: 0, commission: 0, pct: 0 };
   var IF = { q: "", st: "all", role: "" };
@@ -65,16 +65,17 @@
     { k: "new", t: "New" }, { k: "noanswer", t: "No answer" }, { k: "interested", t: "Interested" },
     { k: "demo", t: "Demo booked" }, { k: "followup", t: "Follow-up" }, { k: "converted", t: "Converted" }, { k: "lost", t: "Lost" }
   ];
-  var SOURCES = ["WhatsApp ad", "Instagram", "Facebook", "Website", "Enrollment form", "UrbanPro", "Referral", "College / TPO", "Walk-in", "Other"];
+  var SOURCES = ["WhatsApp ad", "Instagram", "Facebook", "Website", "Enrollment form", "UrbanPro", "Workshop page", "Referral", "College / TPO", "Walk-in", "Other"];
   var LOST = ["Fees too high", "Not interested", "Joined another institute", "Wrong number", "Not reachable (many tries)", "Timing doesn't suit", "Other"];
   var DEFAULT_CFG = {
     enrollLink: "https://payments.nishlabcreations.online",
+    workshopLink: "https://workshop.nishlabcreations.online",
     incentive: 0,
     courses: [
       { name: "AutoCAD Complete", fee: 5999, syl: "https://drive.google.com/file/d/1HU46gsEoBagHzHntvGwjmJasJbWcudo8/view?usp=sharing" }, { name: "SolidWorks Complete", fee: 7999, syl: "https://drive.google.com/file/d/1uFQBOYIgMBx5kQAQkJNtor7cQ6oUddMt/view?usp=sharing" },
       { name: "Advanced SolidWorks – SPM Design Engineering", fee: 15000, syl: "https://drive.google.com/file/d/1UmmQQiuUoVZDHx9VuQEC6KZeqj_Ym5LH/view?usp=sharing" }, { name: "ANSYS Complete", fee: 11999, syl: "https://drive.google.com/file/d/1x1W4J-pq3jaGF3mhKsJwqvT3ct70yQdv/view?usp=sharing" },
       { name: "CATIA V5", fee: 7999, syl: "https://drive.google.com/file/d/1YofvzZepHbEbgvFY7-jlsLGO1sjYCmlG/view?usp=sharing" }, { name: "Creo Parametric", fee: 9999 }, { name: "Fusion 360", fee: 5999 },
-      { name: "KeyShot", fee: 3999 }, { name: "Python for Engineers", fee: 3999 }, { name: "Advanced Excel / VBA", fee: 3999 }
+      { name: "AutoCAD + SolidWorks Workshop (19–20 Dec)", fee: 750 }, { name: "KeyShot", fee: 3999 }, { name: "Python for Engineers", fee: 3999 }, { name: "Advanced Excel / VBA", fee: 3999 }
     ],
     templates: [
       { t: "Pehla message", b: "Hi {name} 👋 Main {me}, NISHLAB CREATIONS se. Aapne {course} course ke baare me enquiry ki thi. Kya abhi 5 minute baat kar sakte hain? Course, timing aur fees sab samjha denge." },
@@ -82,6 +83,9 @@
       { t: "Fees + enroll link", b: "Hi {name}, {course} ki fees {fee} hai (one-time). Live online classes, recordings, daily assignments aur certificate included hain.\nEnroll karne ke liye: {link}" },
       { t: "Demo reminder", b: "Hi {name}, aapka NISHLAB free demo aaj hai. Apna time confirm kar dijiye, hum Google Meet link bhej denge." },
       { t: "Follow-up", b: "Hi {name}, {course} ke baare me kuch socha? Nayi batch jald start ho rahi hai aur seats limited hain. Koi sawaal ho to bataiye 🙂" },
+      { t: "Workshop: opening", b: "Hello {name}, thank you for enquiring about the Nishlab Creations 2-Day Practical AutoCAD & SolidWorks Workshop. May I know your engineering branch, college and current year of study?" },
+      { t: "Workshop: details", b: "Hi {name}, the live online workshop gives practical exposure to 2D drafting, 3D modelling, part modelling, assemblies, drawings and professional CAD workflows. The workshop fee is ₹750. The schedule, inclusions and certificate eligibility are shared before payment." },
+      { t: "Workshop: payment link", b: "Hi {name}, here is the official registration and secure payment link: {wslink}\nYour seat is confirmed only after the payment is successfully verified." },
       { t: "Payment reminder", b: "Hi {name}, aapki {course} seat hold pe hai. Payment complete karne ke liye: {link}\nPayment ke baad screenshot form me upload kar dijiye." }
     ]
   };
@@ -118,7 +122,7 @@
   }
   function prettyPhone(d) { return d && d.indexOf("91") === 0 && d.length === 12 ? "+91 " + d.slice(2, 7) + " " + d.slice(7) : "+" + d; }
   function stageName(k) { var s = STAGES.filter(function (x) { return x.k === k; })[0]; return s ? s.t : k; }
-  function isOpen(l) { return l.stage !== "converted" && l.stage !== "lost"; }
+  function isOpen(l) { return l.stage !== "converted" && l.stage !== "lost" && !(l.ws === true && l.wsPay === "verified"); }
   function first(n) { return String(n || "").trim().split(/\s+/)[0] || ""; }
   function sylOf(course) { var c = (CFG.courses || []).filter(function (x) { return x.name === course; })[0]; return c && c.syl ? c.syl : ""; }
   function sylMsg(l, course) {
@@ -127,7 +131,7 @@
   function sendSyllabus(id, course) {
     var l = ALL.filter(function (x) { return x.id === id; })[0]; if (!l || !course || !sylOf(course)) return false;
     window.open(waLink(l, sylMsg(l, course)), "_blank", "noopener");
-    patch(id, { lastContactAt: FV.serverTimestamp(), contactCount: FV.increment(1) }).catch(function () {});
+    patch(id, contactData(l)).catch(function () {});
     log(id, "whatsapp", "Sent syllabus: " + course).catch(function () {});
     return true;
   }
@@ -148,6 +152,7 @@
       .replace(/\{course\}/g, l.course || "CAD/CAE")
       .replace(/\{fee\}/g, feeOf(l.course) || "")
       .replace(/\{link\}/g, CFG.enrollLink || "")
+      .replace(/\{wslink\}/g, CFG.workshopLink || DEFAULT_CFG.workshopLink)
       .replace(/\{syllabus\}/g, sylOf(l.course))
       .replace(/\{me\}/g, first(ME.name));
   }
@@ -173,6 +178,11 @@
   function log(id, type, text) {
     return db.collection("leads/" + id + "/activity").add({ type: type, text: text, by: ME.uid, byName: ME.name || ME.email, at: FV.serverTimestamp() });
   }
+  function contactData(l) {
+    var d = { lastContactAt: FV.serverTimestamp(), contactCount: FV.increment(1) };
+    if (l && !l.firstContactAt && !(l.contactCount > 0)) d.firstContactAt = FV.serverTimestamp();
+    return d;
+  }
   function patch(id, data) {
     data.updatedAt = FV.serverTimestamp(); data.updatedBy = ME.uid;
     return db.doc("leads/" + id).update(data);
@@ -194,6 +204,11 @@
       if (!ADMIN && p.crmActive === false) return gate("Access paused", "Your CRM access is paused. Talk to the admin.");
       var c = await db.doc("crm/config").get();
       CFG = Object.assign({}, DEFAULT_CFG, c.exists ? c.data() : {});
+      /* config saved before the workshop existed: add the workshop offer and its SOP-approved messages without touching anything else */
+      CFG.courses = CFG.courses || []; CFG.templates = CFG.templates || [];
+      DEFAULT_CFG.courses.concat([]).filter(function (d) { return /Workshop/.test(d.name); }).forEach(function (d) { if (!CFG.courses.some(function (x) { return x.name === d.name; })) CFG.courses.push(d); });
+      DEFAULT_CFG.templates.filter(function (d) { return /^Workshop/.test(d.t); }).forEach(function (d) { if (!CFG.templates.some(function (x) { return x.t === d.t; })) CFG.templates.push(d); });
+      if (!CFG.workshopLink) CFG.workshopLink = DEFAULT_CFG.workshopLink;
       (CFG.courses || []).forEach(function (x) { if (!x.syl) { var d = DEFAULT_CFG.courses.filter(function (y) { return y.name === x.name; })[0]; if (d && d.syl) x.syl = d.syl; } });
       if (MON) {
         var us = ADMIN ? await db.collection("users").where("role", "in", ["counsellor", "admin"]).get() : await db.collection("users").where("role", "==", "counsellor").where("leadVisible", "==", true).get();
@@ -218,12 +233,17 @@
     $("#signOut").onclick = function () { auth.signOut().then(function () { location.href = BASE; }); };
   }
   function buildNav() {
-    var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"], ["#/quiz", "🧠", "Quiz"]];
+    var items = [["#/", "🏠", "Today"], ["#/leads", "📋", "Leads"], ["#/add", "➕", "Add"], ["#/quiz", "🧠", "Quiz"], ["#/workshop", "🛠", "Workshop"]];
     if (ADMIN) items.push(["#/interns", "🎓", "Interns"], ["#/import", "📥", "Import"], ["#/team", "👥", "Team"], ["#/performance", "📊", "Performance"], ["#/report", "📝", "Report"], ["#/attendance", "🕒", "Attendance"], ["#/payouts", "💰", "Payouts"], ["#/settings", "⚙️", "Settings"]);
     else if (LEAD) items.push(["#/interns", "🎓", "Interns"], ["#/assign", "🔀", "Assign"], ["#/report", "📝", "Report"], ["#/performance", "📊", "Performance"], ["#/attendance", "🕒", "Attendance"]);
     $("#nav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '">' + i[2] + "</a>"; }).join("");
     $("#bnav").innerHTML = items.map(function (i) { return '<a href="' + i[0] + '"><span aria-hidden="true">' + i[1] + "</span>" + i[2] + "</a>"; }).join("");
     fixLinks(document);
+  }
+  /* what the workshop module (workshop.js) may use */
+  function wsCtx() {
+    return { view: view, db: db, FV: FV, ME: ME, ADMIN: ADMIN, MON: MON, esc: esc, when: when, toDate: toDate, toast: toast, friendly: friendly, money: money, teamName: teamName, prettyPhone: prettyPhone, today: today,
+      pool: pool, allLeads: function () { return ALLLEADS; }, byId: byId, openCounts: openCounts, pickLeastLoaded: pickLeastLoaded, knownPerson: knownPerson, patch: patch, log: log, openLead: openLead };
   }
   /* what the quiz module (quiz.js) may use; marks visibility is enforced by Firestore rules, not by this object */
   function quizCtx() {
@@ -250,7 +270,7 @@
       LEADS = ADMIN ? ALLLEADS : ALLLEADS.filter(function (l) { return l.assignedTo === ME.uid; });
       INTERNS = ALL.filter(isIntern);
       PEOPLE = ALL.filter(isPerson);
-      if (firstLoad) { firstLoad = false; route(); if (ADMIN) syncPeople(); return; }
+      if (firstLoad) { firstLoad = false; route(); if (ADMIN) { syncPeople(); if (window.NLWS) NLWS.sync(wsCtx()); } return; }
       var h = curHash();
       var typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && view.contains(document.activeElement);
       if ((h === "#/" || h === "#/leads" || h === "#/team" || h === "#/interns" || h === "#/performance" || h === "#/payouts" || h === "#/assign") && !typing) route(true);
@@ -269,6 +289,7 @@
       else if (h === "#/payouts" && ADMIN) pagePayouts();
       else if (h === "#/member" && MON) pageMember(MEMBER);
       else if (h === "#/quiz") { if (window.NLQUIZ) NLQUIZ.page(quizCtx()); else view.innerHTML = '<div class="err-box">The quiz did not load. Refresh the page.</div>'; }
+      else if (h === "#/workshop") { if (window.NLWS) NLWS.page(wsCtx()); else view.innerHTML = '<div class="err-box">The workshop module did not load. Refresh the page.</div>'; }
       else if (h === "#/leads") pageLeads();
       else if (h === "#/add") pageAdd();
       else if (h === "#/interns" && MON) pageInterns();
@@ -292,6 +313,7 @@
     var meta = ['<span class="st st-' + esc(l.stage) + '">' + esc(stageName(l.stage)) + "</span>"];
     if (l.course) meta.push(esc(l.course));
     if (l.source) meta.push("· " + esc(l.source));
+    if (l.ws === true && l.wsPay === "verified") meta.push("· ✅ Workshop enrolled");
     if (l.nextFollowUp && isOpen(l)) meta.push("· 📅 " + dayLabel(l.nextFollowUp));
     if (MON) meta.push("· 👤 " + esc(teamName(l.assignedTo)));
     return '<div class="lead" role="button" tabindex="0" data-id="' + esc(l.id) + '">' +
@@ -315,7 +337,7 @@
   }
   function quickContact(id, type) {
     var l = byId(id); if (!l) return;
-    patch(id, { lastContactAt: FV.serverTimestamp(), contactCount: FV.increment(1) }).catch(function () {});
+    patch(id, contactData(l)).catch(function () {});
     log(id, type, type === "call" ? "Called" : "Opened WhatsApp chat").catch(function () {});
   }
   function byId(id) { return ALL.filter(function (l) { return l.id === id; })[0]; }
@@ -1046,7 +1068,7 @@
         '<button class="btn line sm" type="button" data-d="1">Tomorrow</button><button class="btn line sm" type="button" data-d="3">+3 days</button><button class="btn line sm" type="button" data-d="7">+1 week</button></div>' : "") +
       '<label class="lbl" for="nt">Add note</label><textarea id="nt" placeholder="What happened on the call? Their questions, budget, timing…"></textarea>' +
       '<p style="margin:8px 0 18px"><button class="btn sm" id="ntSave" type="button">Save note</button></p>' +
-      sylBlock(l) +
+      (window.NLWS ? NLWS.sheetBlock(l, wsCtx()) : "") + sylBlock(l) +
       '<details style="margin-bottom:16px"><summary class="lbl" style="cursor:pointer">WhatsApp messages (tap to send)</summary><div class="tpl" style="margin-top:8px">' +
       (CFG.templates || []).map(function (t, i) { return '<a href="' + esc(waLink(l, fill(t.b, l))) + '" target="_blank" rel="noopener" data-tpl="' + i + '"><b>' + esc(t.t) + "</b>" + esc(fill(t.b, l)).replace(/\n/g, "<br>") + "</a>"; }).join("") + "</div></details>" +
       '<dl class="kv"><dt>Course</dt><dd>' + esc(l.course || "—") + (feeOf(l.course) ? " · " + esc(feeOf(l.course)) : "") + "</dd><dt>Source</dt><dd>" + esc(l.source || "—") + "</dd><dt>City</dt><dd>" + esc(l.city || "—") + "</dd><dt>Email</dt><dd>" + esc(l.email || "—") + "</dd>" +
@@ -1056,6 +1078,7 @@
       (MON ? '<select id="reas" style="width:auto;flex:1 1 180px"><option value="">Move to…</option>' + activeTeam().concat(TEAM.filter(function (u) { return u.id === ME.uid && !activeTeam().some(function (a) { return a.id === u.id; }); })).map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + (u.id === ME.uid ? " (me)" : "") + "</option>"; }).join("") + "</select>" : "") + (ADMIN ? '<button class="btn danger sm" id="del" type="button">Delete</button>' : "") + "</p>" +
       '<h3 style="margin-bottom:10px">History</h3><ul class="tl" id="tl"><li class="muted">Loading…</li></ul>';
     $("#shx").onclick = closeSheet;
+    if (window.NLWS) NLWS.wire(sh, l, wsCtx());
     $("#bcall").onclick = function () { quickContact(id, "call"); };
     $("#bwa").onclick = function () { quickContact(id, "whatsapp"); };
     if ($("#sysend")) {
@@ -1064,7 +1087,7 @@
     }
     $$("[data-tpl]", sh).forEach(function (a) {
       a.onclick = function () {
-        patch(id, { lastContactAt: FV.serverTimestamp(), contactCount: FV.increment(1) }).catch(function () {});
+        patch(id, contactData(byId(id) || l)).catch(function () {});
         log(id, "whatsapp", "Sent WhatsApp: " + CFG.templates[+a.dataset.tpl].t).then(loadHistory).catch(function () {});
       };
     });
